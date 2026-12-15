@@ -30,16 +30,16 @@ class OverlayTests {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "overlay.ini");
         try {
-            Check("missing preferences default to visible", OverlayPreferences.Load(path).Enabled);
-            var preferences = new OverlayPreferences { Enabled = false, Position = new Point(-1000, 70) };
+            Check("missing preferences default to visible and alerts off", OverlayPreferences.Load(path).Enabled && !OverlayPreferences.Load(path).FlashOnTurnStart && !OverlayPreferences.Load(path).FocusOnTurnStart);
+            var preferences = new OverlayPreferences { Enabled = false, Position = new Point(-1000, 70), FlashOnTurnStart = true, FocusOnTurnStart = true };
             Check("preferences saved", preferences.Save(path));
             var loaded = OverlayPreferences.Load(path);
-            Check("visibility and negative coordinates restored", !loaded.Enabled && loaded.Position == new Point(-1000, 70));
-            preferences.Position = new Point(250, 90); preferences.Enabled = true;
-            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90));
-            File.WriteAllText(path, "enabled=nonsense\nx=2147483647999\ny=oops");
+            Check("visibility, coordinates, and turn alerts restored", !loaded.Enabled && loaded.Position == new Point(-1000, 70) && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart);
+            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.FlashOnTurnStart = false;
+            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart);
+            File.WriteAllText(path, "enabled=nonsense\nx=2147483647999\ny=oops\nflashOnTurn=bad\nfocusOnTurn=2");
             var corrupt = OverlayPreferences.Load(path);
-            Check("corrupted settings recover to defaults", corrupt.Enabled && !corrupt.Position.HasValue);
+            Check("corrupted settings recover to defaults", corrupt.Enabled && !corrupt.Position.HasValue && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart);
         } finally {
             foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);

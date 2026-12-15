@@ -31,9 +31,22 @@ class GameMenuTests {
         Application.EnableVisualStyles(); Control.CheckForIllegalCrossThreadCalls = true;
         var runtime = new Fake(); int disconnects = 0;
         var ow = new Fake(); ow.Release.Set();
-        using (var context = new TrayContext(true, false, delegate { disconnects++; }, runtime, ow)) {
+        using (var turnMonitor = new TurnReminderMonitor(null, delegate { return null; }, null, 50, 50))
+        using (var context = new TrayContext(true, false, delegate { disconnects++; }, runtime, ow, turnMonitor)) {
             ((System.Windows.Forms.Timer)Field(context, "timer")).Stop();
             var menu = (ContextMenuStrip)Field(context, "menu");
+            var overlay = (FloatingButton)Field(context, "overlay");
+            var flashTurn = (ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "到我回合：任务栏闪烁");
+            var focusTurn = (ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "到我回合：强制切回炉石");
+            Check("floating button and tray share menu with turn alert toggles", ReferenceEquals(Field(overlay, "menuModel"), menu) && !flashTurn.Checked && !focusTurn.Checked && !turnMonitor.IsRunning);
+            flashTurn.PerformClick();
+            Check("flash toggle enables monitor independently of focus", flashTurn.Checked && !focusTurn.Checked && turnMonitor.IsRunning);
+            focusTurn.PerformClick();
+            Check("focus toggle can be enabled alongside flash", flashTurn.Checked && focusTurn.Checked && turnMonitor.IsRunning);
+            flashTurn.PerformClick();
+            Check("turning off flash keeps monitor running while focus is enabled", !flashTurn.Checked && focusTurn.Checked && turnMonitor.IsRunning);
+            focusTurn.PerformClick();
+            Check("turning off both toggles stops turn monitor", !flashTurn.Checked && !focusTurn.Checked && !turnMonitor.IsRunning);
             var close = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "关闭炉石");
             var restart = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "重启炉石");
             var startOw = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "关闭ow");

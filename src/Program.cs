@@ -120,6 +120,10 @@ namespace HsReconnectLite {
         int logMaintenanceRunning;
         readonly FloatingButton overlay;
         readonly ToolStripMenuItem overlayToggle;
+        readonly ToolStripMenuItem flashTurnToggle;
+        readonly ToolStripMenuItem focusTurnToggle;
+        readonly TurnReminderMonitor turnMonitor;
+        readonly bool ownsTurnMonitor;
         readonly OverlayPreferences preferences;
         readonly Action disconnectOperation;
         readonly IGameRuntime gameRuntime;
@@ -138,19 +142,28 @@ namespace HsReconnectLite {
         volatile bool exiting;
         Icon trayIcon;
         int trayIconPixels;
-        public TrayContext(bool smoke, bool idleProbe, Action operation = null, IGameRuntime runtime = null, IGameRuntime owRuntime = null) {
+        public TrayContext(bool smoke, bool idleProbe, Action operation = null, IGameRuntime runtime = null, IGameRuntime owRuntime = null, TurnReminderMonitor monitor = null) {
             this.smoke = smoke;
             disconnectOperation = operation ?? CloseCurrentConnection;
             gameRuntime = runtime ?? new WindowsGameRuntime();
             gameActions = new GameActions(gameRuntime);
             overwatchRuntimeOverride = owRuntime;
             preferences = smoke ? new OverlayPreferences() : OverlayPreferences.Load(preferencesPath);
+            ownsTurnMonitor = monitor == null;
+            turnMonitor = monitor ?? (smoke ? null : new TurnReminderMonitor(null, null, Program.Log));
             menu = new ContextMenuStrip();
             menu.Items.Add("拔线一次", null, delegate { Reconnect(); });
             menu.Items.Add("设置快捷键…", null, delegate { ConfigureHotkey(); });
             overlayToggle = new ToolStripMenuItem("显示悬浮按钮") { Checked = preferences.Enabled };
             overlayToggle.Click += delegate { SetOverlayVisible(!preferences.Enabled); };
             menu.Items.Add(overlayToggle);
+            menu.Items.Add(new ToolStripSeparator());
+            flashTurnToggle = new ToolStripMenuItem("到我回合：任务栏闪烁") { Checked = preferences.FlashOnTurnStart };
+            flashTurnToggle.Click += delegate { SetTurnReminder(!preferences.FlashOnTurnStart, preferences.FocusOnTurnStart); };
+            menu.Items.Add(flashTurnToggle);
+            focusTurnToggle = new ToolStripMenuItem("到我回合：强制切回炉石") { Checked = preferences.FocusOnTurnStart };
+            focusTurnToggle.Click += delegate { SetTurnReminder(preferences.FlashOnTurnStart, !preferences.FocusOnTurnStart); };
+            menu.Items.Add(focusTurnToggle);
             menu.Items.Add(new ToolStripSeparator());
             closeGame = menu.Items.Add("关闭炉石", null, delegate { GameCommand(false); });
             restartGame = menu.Items.Add("重启炉石", null, delegate { GameCommand(true); });
@@ -180,7 +193,8 @@ namespace HsReconnectLite {
                 Program.Log("HOTKEY UNAVAILABLE " + hotkeyError);
             }
             RefreshHotkeyText();
-            Program.Log("START floating=" + preferences.Enabled + " hotkey=" + (hotkey.Current != null) + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
+            if (turnMonitor != null) turnMonitor.Configure(preferences.FlashOnTurnStart, preferences.FocusOnTurnStart);
+            Program.Log("START floating=" + preferences.Enabled + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
             if (smoke) {
                 timer = new System.Windows.Forms.Timer { Interval = idleProbe ? 7000 : 1500 };
                 timer.Tick += delegate { Program.Log("SMOKE PASS: tray and floating button started; no disconnect invoked."); ExitThread(); };
@@ -252,6 +266,15 @@ namespace HsReconnectLite {
             if (visible) { overlay.Location = overlay.KeepOnScreen(overlay.Location); overlay.Show(); }
             else overlay.Hide();
             SavePreferences();
+        }
+        void SetTurnReminder(bool flash, bool focus) {
+            preferences.FlashOnTurnStart = flash;
+            preferences.FocusOnTurnStart = focus;
+            flashTurnToggle.Checked = flash;
+            focusTurnToggle.Checked = focus;
+            if (turnMonitor != null) turnMonitor.Configure(flash, focus);
+            SavePreferences();
+            Program.Log("TURN REMINDER flash=" + flash + " focus=" + focus);
         }
         void SavePreferences() {
             if (smoke || overlay == null || overlay.IsDisposed) return;
@@ -349,6 +372,7 @@ namespace HsReconnectLite {
             if (exiting) return;
             exiting = true;
             if (logMaintenance != null) logMaintenance.Dispose();
+            if (turnMonitor != null && ownsTurnMonitor) turnMonitor.Dispose();
             actionStop.Cancel(); actionStop.Dispose();
             if (timer != null) { timer.Stop(); timer.Dispose(); }
             if (hotkeyDialog != null) hotkeyDialog.Close();

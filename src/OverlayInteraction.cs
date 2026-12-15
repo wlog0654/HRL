@@ -40,6 +40,8 @@ namespace HsReconnectLite {
         public bool Enabled = true;
         public Point? Position;
         public HotkeyBinding Hotkey = HotkeyBinding.Default;
+        public bool FlashOnTurnStart = false;
+        public bool FocusOnTurnStart = false;
         public static OverlayPreferences Load(string path) {
             var preferences = new OverlayPreferences();
             try {
@@ -52,6 +54,8 @@ namespace HsReconnectLite {
                     if (pair[0] == "y") hasY = Int32.TryParse(pair[1], out y);
                     if (pair[0] == "hotkey") hasKey = Int32.TryParse(pair[1], out key);
                     if (pair[0] == "modifiers") hasModifiers = UInt32.TryParse(pair[1], out modifiers);
+                    if (pair[0] == "flashOnTurn" && (pair[1] == "0" || pair[1] == "1")) preferences.FlashOnTurnStart = pair[1] == "1";
+                    if (pair[0] == "focusOnTurn" && (pair[1] == "0" || pair[1] == "1")) preferences.FocusOnTurnStart = pair[1] == "1";
                 }
                 if (hasX && hasY) preferences.Position = new Point(x, y);
                 var binding = new HotkeyBinding((System.Windows.Forms.Keys)key, modifiers);
@@ -67,6 +71,8 @@ namespace HsReconnectLite {
                 if (Position.HasValue) text += "x=" + Position.Value.X + Environment.NewLine + "y=" + Position.Value.Y + Environment.NewLine;
                 var binding = Hotkey != null && Hotkey.IsValid ? Hotkey : HotkeyBinding.Default;
                 text += "hotkey=" + (int)binding.Key + Environment.NewLine + "modifiers=" + binding.Modifiers + Environment.NewLine;
+                text += "flashOnTurn=" + (FlashOnTurnStart ? "1" : "0") + Environment.NewLine;
+                text += "focusOnTurn=" + (FocusOnTurnStart ? "1" : "0") + Environment.NewLine;
                 File.WriteAllText(temporary, text);
                 if (File.Exists(path)) File.Replace(temporary, path, null); else File.Move(temporary, path);
                 return true;
