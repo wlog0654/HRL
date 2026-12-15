@@ -33,10 +33,18 @@ class GameActionTests {
     static void Check(string name, bool ok) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) failed++; }
     static bool Fails(Action action) { try { action(); return false; } catch (InvalidOperationException) { return true; } }
     static int Main() {
+        UiLanguage originalLanguage = Strings.Current;
+        Strings.Current = UiLanguage.Zh;
+        try {
         var accepted = new LaunchProgressFake { StartAt = 100 };
         string acceptedResult = "";
         try { acceptedResult = new GameActions(accepted, "守望先锋", 4, 8, 0).Execute(true, "launcher", CancellationToken.None); } catch (InvalidOperationException) { }
         Check("OW retries ignored request and completes on NEAC receipt without window", accepted.Launched == 2 && accepted.WindowChecks == 0 && accepted.LauncherCloses == 1 && acceptedResult.Contains("启动流程"));
+        Strings.Current = UiLanguage.En;
+        var acceptedEn = new LaunchProgressFake { StartAt = 100 };
+        string acceptedEnResult = new GameActions(acceptedEn, "Overwatch", 4, 8, 0).Execute(true, "launcher", CancellationToken.None);
+        Check("English OW launch receipt message is localized", acceptedEn.Launched == 2 && acceptedEnResult.Contains("launch flow") && acceptedEnResult.Contains("OW"));
+        Strings.Current = UiLanguage.Zh;
         var start = new Fake { Running = true }; new GameActions(start, "守望先锋").Execute(true, "launcher", CancellationToken.None, true);
         Check("start-only preserves running game and its companion", start.Closed == 0 && start.CleanupCalls == 0 && start.Launched == 0);
         start = new Fake(); new GameActions(start, "守望先锋").Execute(true, "launcher", CancellationToken.None, true);
@@ -65,6 +73,10 @@ class GameActionTests {
         Check("window readiness timeout preserves launcher", f.WindowChecks == 20 && f.LauncherCloses == 0);
         f = new Fake { CloseAccepted = false }; string incomplete = new GameActions(f).Execute(true, "launcher", CancellationToken.None);
         Check("launcher close failure does not fail game startup", incomplete.Contains("战网") && f.Running && f.LauncherCloses == 1);
+        Strings.Current = UiLanguage.En;
+        var fEn = new Fake { CloseAccepted = false }; string incompleteEn = new GameActions(fEn).Execute(true, "launcher", CancellationToken.None);
+        Check("English launcher close failure message is localized", incompleteEn.Contains("Battle.net") && incompleteEn.Contains("Hearthstone") && fEn.Running && fEn.LauncherCloses == 1);
+        Strings.Current = UiLanguage.Zh;
         f = new Fake { LauncherExitedDuringClose = true }; bool cleanupRecovered = false;
         try { cleanupRecovered = new GameActions(f).Execute(true, "launcher", CancellationToken.None).Contains("炉石"); } catch (ArgumentException) { }
         Check("launcher exit race does not fail successful restart", cleanupRecovered && f.Running);
@@ -116,6 +128,9 @@ class GameActionTests {
             if (File.Exists(renamedLauncher)) File.Delete(renamedLauncher);
             if (Directory.Exists(unicodeDirectory)) Directory.Delete(unicodeDirectory);
             if (File.Exists(path)) File.Delete(path); if (Directory.Exists(directory)) Directory.Delete(directory);
+        }
+        } finally {
+            Strings.Current = originalLanguage;
         }
         Console.WriteLine("Failures: " + failed); return failed == 0 ? 0 : 1;
     }

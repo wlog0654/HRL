@@ -41,12 +41,12 @@ namespace HsReconnectLite {
         }
         public bool TryChange(HotkeyBinding binding, Func<bool> persist, out string error) {
             error = null;
-            if (disposed) { error = "快捷键服务已关闭。"; return false; }
-            if (binding == null || !binding.IsValid) { error = "请按 Ctrl / Alt / Shift 加字母或数字，或 F1–F24（F12 除外）。"; return false; }
+            if (disposed) { error = Strings.T("快捷键服务已关闭。", "Hotkey service is closed."); return false; }
+            if (binding == null || !binding.IsValid) { error = Strings.T("请按 Ctrl / Alt / Shift 加字母或数字，或 F1–F24（F12 除外）。", "Press Ctrl / Alt / Shift + a letter or digit, or F1-F24 (except F12)."); return false; }
             if (binding.SameAs(Current)) return true;
             int next = activeId == 1 ? 2 : 1;
             if (!RegisterHotKey(Handle, next, binding.Modifiers | 0x4000, (uint)binding.Key)) {
-                error = "快捷键 " + binding + " 无法注册，可能已被其他程序占用。原快捷键保持不变。";
+                error = Strings.T("快捷键 " + binding + " 无法注册，可能已被其他程序占用。原快捷键保持不变。", "Could not register " + binding + "; it may be in use by another app. Previous hotkey kept.");
                 return false;
             }
             bool saved = false;
@@ -54,7 +54,7 @@ namespace HsReconnectLite {
             catch { saved = false; }
             if (!saved) {
                 UnregisterHotKey(Handle, next);
-                error = "设置保存失败，原快捷键保持不变。请检查本地设置目录的写入权限。";
+                error = Strings.T("设置保存失败，原快捷键保持不变。请检查本地设置目录的写入权限。", "Could not save settings; previous hotkey kept. Check write permissions for the local data folder.");
                 return false;
             }
             if (activeId != 0) UnregisterHotKey(Handle, activeId);

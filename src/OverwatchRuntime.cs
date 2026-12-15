@@ -32,7 +32,7 @@ namespace HsReconnectLite {
         static bool Exited(IntPtr handle) { uint code; return GetExitCodeProcess(handle, out code) && code != 259; }
         public bool Matches(int pid, string expectedPath) {
             IntPtr handle = OpenProcess(0x1000, false, (uint)pid);
-            if (handle == IntPtr.Zero) { int error = Marshal.GetLastWin32Error(); if (error == 87) return false; throw new Win32Exception(error, "无法确认游戏相关进程的路径，请以管理员权限运行 HRL。"); }
+            if (handle == IntPtr.Zero) { int error = Marshal.GetLastWin32Error(); if (error == 87) return false; throw new Win32Exception(error, Strings.T("无法确认游戏相关进程的路径，请以管理员权限运行 HRL。", "Could not verify game companion process path; run HRL as administrator.")); }
             try {
                 if (Exited(handle)) return false;
                 try { return SamePath(Image(handle), expectedPath); }
@@ -43,18 +43,18 @@ namespace HsReconnectLite {
         public void Terminate(int pid, string expectedPath) {
             // Query and terminate the same process handle: PID reuse cannot redirect the kill.
             IntPtr handle = OpenProcess(0x1001, false, (uint)pid);
-            if (handle == IntPtr.Zero) { int error = Marshal.GetLastWin32Error(); if (error == 87) return; throw new Win32Exception(error, "无法关闭游戏相关进程，请以管理员权限运行 HRL。"); }
+            if (handle == IntPtr.Zero) { int error = Marshal.GetLastWin32Error(); if (error == 87) return; throw new Win32Exception(error, Strings.T("无法关闭游戏相关进程，请以管理员权限运行 HRL。", "Could not terminate game companion process; run HRL as administrator.")); }
             try { TerminateHandle(handle, expectedPath); }
             finally { CloseHandle(handle); }
         }
         static void TerminateHandle(IntPtr handle, string expectedPath) {
             if (Exited(handle)) return;
-            try { if (!SamePath(Image(handle), expectedPath)) throw new InvalidOperationException("进程身份已经变化，已停止操作。"); }
+            try { if (!SamePath(Image(handle), expectedPath)) throw new InvalidOperationException(Strings.T("进程身份已经变化，已停止操作。", "Process identity changed; stopped.")); }
             catch (Win32Exception) { if (Exited(handle)) return; throw; }
             if (!TerminateProcess(handle, 1)) {
                 int error = Marshal.GetLastWin32Error();
                 if (Exited(handle)) return; // A concurrent normal exit can return ERROR_ACCESS_DENIED.
-                throw new Win32Exception(error, "游戏相关进程未能关闭。");
+                throw new Win32Exception(error, Strings.T("游戏相关进程未能关闭。", "Could not terminate companion process."));
             }
         }
     }
@@ -63,7 +63,7 @@ namespace HsReconnectLite {
         readonly IGameProcessControl processes;
         static readonly string[] companions = { "OWNeacClient", "NeacLoader" };
         public OverwatchRuntime(string gamePath, IGameProcessControl processes = null) : base("Overwatch", "Pro") {
-            if (!String.Equals(Path.GetFileName(gamePath), "Overwatch.exe", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("请选择 Overwatch.exe。");
+            if (!String.Equals(Path.GetFileName(gamePath), "Overwatch.exe", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(Strings.T("请选择 Overwatch.exe。", "Select Overwatch.exe."));
             this.gamePath = Path.GetFullPath(gamePath); directory = Path.GetDirectoryName(this.gamePath);
             this.processes = processes ?? new GameProcessControl();
         }
@@ -78,30 +78,30 @@ namespace HsReconnectLite {
             foreach (int pid in processes.Find("Overwatch")) {
                 if (!processes.Matches(pid, gamePath)) {
                     if (Array.IndexOf(processes.Find("Overwatch"), pid) < 0) continue;
-                    throw new InvalidOperationException("发现不同安装目录的 OW，已停止关闭操作。");
+                    throw new InvalidOperationException(Strings.T("发现不同安装目录的 OW，已停止关闭操作。", "Found Overwatch in another installation folder; stopped."));
                 }
                 processes.Terminate(pid, gamePath);
             }
         }
         public void CleanupAfterExit(CancellationToken cancellation) {
             cancellation.ThrowIfCancellationRequested();
-            if (IsRunning()) throw new InvalidOperationException("OW 尚未退出，不会单独关闭 NEAC。");
+            if (IsRunning()) throw new InvalidOperationException(Strings.T("OW 尚未退出，不会单独关闭 NEAC。", "Overwatch is still running; refusing standalone NEAC cleanup."));
             foreach (string name in companions) {
                 string expected = Path.Combine(directory, name + ".exe");
                 foreach (int pid in processes.Find(name)) {
                     cancellation.ThrowIfCancellationRequested();
-                    if (IsRunning()) throw new InvalidOperationException("OW 已重新运行，已停止清理 NEAC。");
+                    if (IsRunning()) throw new InvalidOperationException(Strings.T("OW 已重新运行，已停止清理 NEAC。", "Overwatch restarted; stopped NEAC cleanup."));
                     if (processes.Matches(pid, expected)) processes.Terminate(pid, expected);
                 }
             }
             for (int check = 0; check <= 20; check++) {
                 cancellation.ThrowIfCancellationRequested();
-                if (IsRunning()) throw new InvalidOperationException("OW 已重新运行，已停止等待 NEAC 退出。");
+                if (IsRunning()) throw new InvalidOperationException(Strings.T("OW 已重新运行，已停止等待 NEAC 退出。", "Overwatch restarted; stopped waiting for NEAC exit."));
                 bool remaining = false;
                 foreach (string name in companions) foreach (int pid in processes.Find(name))
                     if (processes.Matches(pid, Path.Combine(directory, name + ".exe"))) remaining = true;
                 if (!remaining) return;
-                if (check == 20) throw new InvalidOperationException("OW 的 NEAC 进程未能退出，已停止启动，避免战网一直显示正在游戏中。");
+                if (check == 20) throw new InvalidOperationException(Strings.T("OW 的 NEAC 进程未能退出，已停止启动，避免战网一直显示正在游戏中。", "OW NEAC process did not exit; stopped relaunch so Battle.net does not stay stuck Playing."));
                 Delay(500, cancellation);
             }
         }

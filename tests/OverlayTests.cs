@@ -30,16 +30,16 @@ class OverlayTests {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "overlay.ini");
         try {
-            Check("missing preferences default to visible and alerts off", OverlayPreferences.Load(path).Enabled && !OverlayPreferences.Load(path).FlashOnTurnStart && !OverlayPreferences.Load(path).FocusOnTurnStart);
-            var preferences = new OverlayPreferences { Enabled = false, Position = new Point(-1000, 70), FlashOnTurnStart = true, FocusOnTurnStart = true };
+            Check("missing preferences default to visible and alerts off", OverlayPreferences.Load(path).Enabled && !OverlayPreferences.Load(path).FlashOnTurnStart && !OverlayPreferences.Load(path).FocusOnTurnStart && !OverlayPreferences.Load(path).Language.HasValue);
+            var preferences = new OverlayPreferences { Enabled = false, Position = new Point(-1000, 70), FlashOnTurnStart = true, FocusOnTurnStart = true, Language = UiLanguage.En };
             Check("preferences saved", preferences.Save(path));
             var loaded = OverlayPreferences.Load(path);
-            Check("visibility, coordinates, and turn alerts restored", !loaded.Enabled && loaded.Position == new Point(-1000, 70) && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart);
-            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.FlashOnTurnStart = false;
-            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart);
-            File.WriteAllText(path, "enabled=nonsense\nx=2147483647999\ny=oops\nflashOnTurn=bad\nfocusOnTurn=2");
+            Check("visibility, coordinates, turn alerts, and language restored", !loaded.Enabled && loaded.Position == new Point(-1000, 70) && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart && loaded.Language == UiLanguage.En);
+            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.FlashOnTurnStart = false; preferences.Language = UiLanguage.Zh;
+            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart && OverlayPreferences.Load(path).Language == UiLanguage.Zh);
+            File.WriteAllText(path, "enabled=nonsense\nx=2147483647999\ny=oops\nflashOnTurn=bad\nfocusOnTurn=2\nlang=fr");
             var corrupt = OverlayPreferences.Load(path);
-            Check("corrupted settings recover to defaults", corrupt.Enabled && !corrupt.Position.HasValue && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart);
+            Check("corrupted settings recover to defaults", corrupt.Enabled && !corrupt.Position.HasValue && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart && !corrupt.Language.HasValue);
         } finally {
             foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);

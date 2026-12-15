@@ -29,6 +29,9 @@ class GameMenuTests {
     [STAThread]
     static int Main() {
         Application.EnableVisualStyles(); Control.CheckForIllegalCrossThreadCalls = true;
+        UiLanguage originalLanguage = Strings.Current;
+        Strings.Current = UiLanguage.Zh;
+        try {
         var runtime = new Fake(); int disconnects = 0;
         var ow = new Fake(); ow.Release.Set();
         using (var turnMonitor = new TurnReminderMonitor(null, delegate { return null; }, null, 50, 50))
@@ -47,6 +50,13 @@ class GameMenuTests {
             Check("turning off flash keeps monitor running while focus is enabled", !flashTurn.Checked && focusTurn.Checked && turnMonitor.IsRunning);
             focusTurn.PerformClick();
             Check("turning off both toggles stops turn monitor", !flashTurn.Checked && !focusTurn.Checked && !turnMonitor.IsRunning);
+            flashTurn.PerformClick();
+            var languageItem = (ToolStripMenuItem)menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "Language / 语言: English");
+            languageItem.PerformClick();
+            Check("language switcher switches menu and floating button to English while preserving toggles", Strings.Current == UiLanguage.En && flashTurn.Text == "My turn: Flash taskbar" && focusTurn.Text == "My turn: Focus Hearthstone" && flashTurn.Checked && !focusTurn.Checked && (string)Field(overlay, "label") == "Drop" && languageItem.Text == "Language / 语言: 中文");
+            languageItem.PerformClick();
+            Check("language switcher restores Chinese UI", Strings.Current == UiLanguage.Zh && flashTurn.Text == "到我回合：任务栏闪烁" && (string)Field(overlay, "label") == "拔线" && languageItem.Text == "Language / 语言: English");
+            flashTurn.PerformClick();
             var close = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "关闭炉石");
             var restart = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "重启炉石");
             var startOw = menu.Items.Cast<ToolStripItem>().Single(i => i.Text == "关闭ow");
@@ -74,6 +84,9 @@ class GameMenuTests {
         }
         runtime.Release.Dispose();
         ow.Release.Dispose();
+        } finally {
+            Strings.Current = originalLanguage;
+        }
         Console.WriteLine("Failures: " + failed); return failed == 0 ? 0 : 1;
     }
 }

@@ -4,23 +4,24 @@ $compilerPath = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.
 $projectRoot = $PSScriptRoot
 $outputDirectory = Join-Path $projectRoot 'build'
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
-$uiSources = @('Hotkey.cs', 'HotkeyCapture.cs', 'HotkeyDialog.cs', 'OverlayInteraction.cs', 'LayeredSurface.cs', 'DesktopUi.cs', 'NativeContextMenu.cs', 'Branding.cs', 'FloatingButton.cs') | ForEach-Object { Join-Path "$projectRoot\src" $_ }
+$uiSources = @('Strings.cs', 'Hotkey.cs', 'HotkeyCapture.cs', 'HotkeyDialog.cs', 'OverlayInteraction.cs', 'LayeredSurface.cs', 'DesktopUi.cs', 'NativeContextMenu.cs', 'Branding.cs', 'FloatingButton.cs') | ForEach-Object { Join-Path "$projectRoot\src" $_ }
 $connectionSources = @("$projectRoot\src\ConnectionSelector.cs", "$projectRoot\src\NativeTcp.cs", "$projectRoot\src\LogRetention.cs")
 $appSources = $connectionSources + $uiSources + @("$projectRoot\src\GameActions.cs", "$projectRoot\src\OverwatchRuntime.cs", "$projectRoot\src\TurnReminder.cs", "$projectRoot\src\Program.cs", "$projectRoot\src\AssemblyInfo.cs")
 $desktopResources = @("/win32icon:$projectRoot\assets\AppIcon.ico", "/resource:$projectRoot\assets\AppIcon.ico,HsReconnectLite.AppIcon.ico", "/win32manifest:$projectRoot\src\app.manifest")
 & $compilerPath /nologo /optimize+ /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$outputDirectory\HRL.exe" @desktopResources @appSources
 if ($LASTEXITCODE -ne 0) { throw 'App build failed' }
 $testSpecs = @(
+    @{Name='LocalizationTests'; Sources=@("$projectRoot\src\Strings.cs", "$projectRoot\src\OverlayInteraction.cs", "$projectRoot\src\Hotkey.cs", "$projectRoot\src\GameActions.cs")},
     @{Name='LogRetentionTests'; Sources=@("$projectRoot\src\LogRetention.cs")},
     @{Name='TurnReminderTests'; Sources=@("$projectRoot\src\TurnReminder.cs")},
-    @{Name='OverwatchTests'; Sources=@("$projectRoot\src\GameActions.cs", "$projectRoot\src\OverwatchRuntime.cs")},
-    @{Name='GameActionTests'; Sources=@("$projectRoot\src\GameActions.cs")},
+    @{Name='OverwatchTests'; Sources=@("$projectRoot\src\Strings.cs", "$projectRoot\src\GameActions.cs", "$projectRoot\src\OverwatchRuntime.cs")},
+    @{Name='GameActionTests'; Sources=@("$projectRoot\src\Strings.cs", "$projectRoot\src\GameActions.cs")},
     @{Name='GameMenuTests'; Sources=$appSources},
     @{Name='HotkeyTests'; Sources=$appSources},
     @{Name='HotkeyCaptureTests'; Sources=$uiSources},
     @{Name='SelectionTests'; Sources=@("$projectRoot\src\ConnectionSelector.cs")},
     @{Name='NativeTests'; Sources=$connectionSources},
-    @{Name='OverlayTests'; Sources=@("$projectRoot\src\OverlayInteraction.cs", "$projectRoot\src\Hotkey.cs")},
+    @{Name='OverlayTests'; Sources=@("$projectRoot\src\Strings.cs", "$projectRoot\src\OverlayInteraction.cs", "$projectRoot\src\Hotkey.cs")},
     @{Name='OverlayWindowTests'; Sources=$uiSources},
     @{Name='TrayIntegrationTests'; Sources=$appSources},
     @{Name='DesktopUiTests'; Sources=$uiSources},

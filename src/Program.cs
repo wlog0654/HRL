@@ -62,8 +62,8 @@ namespace HsReconnectLite {
             pid = 0; logIp = null; logPort = 0;
             var processes = Process.GetProcessesByName("Hearthstone");
             try {
-                if (processes.Length == 0) throw new InvalidOperationException("炉石未运行。请先打开游戏。");
-                if (processes.Length != 1) throw new InvalidOperationException("发现多个炉石进程，无法唯一确定目标。");
+                if (processes.Length == 0) throw new InvalidOperationException(Strings.T("炉石未运行。请先打开游戏。", "Hearthstone is not running. Launch the game first."));
+                if (processes.Length != 1) throw new InvalidOperationException(Strings.T("发现多个炉石进程，无法唯一确定目标。", "Multiple Hearthstone processes found; refusing to guess target."));
                 var game = processes[0]; pid = (uint)game.Id;
                 // Optional hint only. Actual connection enumeration is always fresh.
                 try {
@@ -94,15 +94,15 @@ namespace HsReconnectLite {
         }
         public static void Inspect() {
             var text = new StringBuilder();
-            text.AppendLine("只读连接诊断 / " + DateTime.Now.ToString("s"));
-            text.AppendLine("管理员: " + IsAdmin());
+            text.AppendLine(Strings.T("只读连接诊断 / ", "Read-only connection diagnostics / ") + DateTime.Now.ToString("s"));
+            text.AppendLine(Strings.T("管理员: ", "Administrator: ") + IsAdmin());
             try {
                 uint pid; string ip; int port;
                 var rows = Current(out pid, out ip, out port);
-                text.AppendLine("日志提示: " + (ip ?? "无") + ":" + port);
+                text.AppendLine(Strings.T("日志提示: ", "Log hint: ") + (ip ?? Strings.T("无", "none")) + ":" + port);
                 foreach (var row in rows) text.AppendLine(row + " state=" + row.State);
                 var selected = ConnectionSelector.Select(rows, pid, ip, port);
-                text.AppendLine("候选目标: " + (selected == null ? "无唯一可靠目标，拒绝拔线" : selected.ToString()));
+                text.AppendLine(Strings.T("候选目标: ", "Candidate target: ") + (selected == null ? Strings.T("无唯一可靠目标，拒绝拔线", "No unique reliable target; refusing disconnect") : selected.ToString()));
             } catch (Exception ex) { text.AppendLine(ex.Message); }
             Directory.CreateDirectory(DataRoot);
             string path = Path.Combine(DataRoot, "diagnostics.txt");
@@ -129,8 +129,8 @@ namespace HsReconnectLite {
         readonly IGameRuntime gameRuntime;
         readonly GameActions gameActions;
         readonly CancellationTokenSource actionStop = new CancellationTokenSource();
-        readonly ToolStripItem closeGame, restartGame, closeOverwatch, restartOverwatch;
-        readonly ToolStripItem cancelOperation;
+        readonly ToolStripItem hotkeyMenuItem, closeGame, restartGame, closeOverwatch, restartOverwatch;
+        readonly ToolStripItem cancelOperation, diagnosticsMenuItem, languageMenuItem, exitMenuItem;
         CancellationTokenSource operationStop;
         readonly IGameRuntime overwatchRuntimeOverride;
         bool selectingLauncher;
@@ -149,38 +149,40 @@ namespace HsReconnectLite {
             gameActions = new GameActions(gameRuntime);
             overwatchRuntimeOverride = owRuntime;
             preferences = smoke ? new OverlayPreferences() : OverlayPreferences.Load(preferencesPath);
+            if (!smoke) Strings.Current = preferences.Language ?? Strings.SystemDefault();
             ownsTurnMonitor = monitor == null;
             turnMonitor = monitor ?? (smoke ? null : new TurnReminderMonitor(null, null, Program.Log));
             menu = new ContextMenuStrip();
-            menu.Items.Add("拔线一次", null, delegate { Reconnect(); });
-            menu.Items.Add("设置快捷键…", null, delegate { ConfigureHotkey(); });
-            overlayToggle = new ToolStripMenuItem("显示悬浮按钮") { Checked = preferences.Enabled };
+            menu.Items.Add("", null, delegate { Reconnect(); });
+            hotkeyMenuItem = menu.Items.Add("", null, delegate { ConfigureHotkey(); });
+            overlayToggle = new ToolStripMenuItem("") { Checked = preferences.Enabled };
             overlayToggle.Click += delegate { SetOverlayVisible(!preferences.Enabled); };
             menu.Items.Add(overlayToggle);
             menu.Items.Add(new ToolStripSeparator());
-            flashTurnToggle = new ToolStripMenuItem("到我回合：任务栏闪烁") { Checked = preferences.FlashOnTurnStart };
+            flashTurnToggle = new ToolStripMenuItem("") { Checked = preferences.FlashOnTurnStart };
             flashTurnToggle.Click += delegate { SetTurnReminder(!preferences.FlashOnTurnStart, preferences.FocusOnTurnStart); };
             menu.Items.Add(flashTurnToggle);
-            focusTurnToggle = new ToolStripMenuItem("到我回合：强制切回炉石") { Checked = preferences.FocusOnTurnStart };
+            focusTurnToggle = new ToolStripMenuItem("") { Checked = preferences.FocusOnTurnStart };
             focusTurnToggle.Click += delegate { SetTurnReminder(preferences.FlashOnTurnStart, !preferences.FocusOnTurnStart); };
             menu.Items.Add(focusTurnToggle);
             menu.Items.Add(new ToolStripSeparator());
-            closeGame = menu.Items.Add("关闭炉石", null, delegate { GameCommand(false); });
-            restartGame = menu.Items.Add("重启炉石", null, delegate { GameCommand(true); });
+            closeGame = menu.Items.Add("", null, delegate { GameCommand(false); });
+            restartGame = menu.Items.Add("", null, delegate { GameCommand(true); });
             menu.Items.Add(new ToolStripSeparator());
-            closeOverwatch = menu.Items.Add("关闭ow", null, delegate { OverwatchCommand(false); });
-            restartOverwatch = menu.Items.Add("重启ow", null, delegate { OverwatchCommand(true); });
-            cancelOperation = menu.Items.Add("取消等待", null, delegate {
+            closeOverwatch = menu.Items.Add("", null, delegate { OverwatchCommand(false); });
+            restartOverwatch = menu.Items.Add("", null, delegate { OverwatchCommand(true); });
+            cancelOperation = menu.Items.Add("", null, delegate {
                 if (operationStop != null) { try { operationStop.Cancel(); } catch (ObjectDisposedException) { } }
             });
             cancelOperation.Available = false;
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("保存连接诊断", null, delegate {
+            diagnosticsMenuItem = menu.Items.Add("", null, delegate {
                 try { Program.Inspect(); }
                 catch (Exception ex) { Program.Log("DIAGNOSTICS FAILED " + ex.Message); }
             });
+            languageMenuItem = menu.Items.Add("", null, delegate { ToggleLanguage(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出", null, delegate { ExitThread(); });
+            exitMenuItem = menu.Items.Add("", null, delegate { ExitThread(); });
             tray = new NotifyIcon();
             RefreshTrayIcon(); tray.Visible = true;
             tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(Control.MousePosition); };
@@ -192,9 +194,9 @@ namespace HsReconnectLite {
             if (!hotkey.TryChange(preferences.Hotkey, null, out hotkeyError)) {
                 Program.Log("HOTKEY UNAVAILABLE " + hotkeyError);
             }
-            RefreshHotkeyText();
+            RefreshLocalizedText();
             if (turnMonitor != null) turnMonitor.Configure(preferences.FlashOnTurnStart, preferences.FocusOnTurnStart);
-            Program.Log("START floating=" + preferences.Enabled + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
+            Program.Log("START lang=" + Strings.Format(Strings.Current) + " floating=" + preferences.Enabled + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
             if (smoke) {
                 timer = new System.Windows.Forms.Timer { Interval = idleProbe ? 7000 : 1500 };
                 timer.Tick += delegate { Program.Log("SMOKE PASS: tray and floating button started; no disconnect invoked."); ExitThread(); };
@@ -221,9 +223,33 @@ namespace HsReconnectLite {
             catch (Exception ex) { Program.Log("LOG CLEANUP SKIPPED " + ex.Message); }
             finally { Interlocked.Exchange(ref logMaintenanceRunning, 0); }
         }
+        void RefreshLocalizedText() {
+            hotkeyMenuItem.Text = Strings.T("设置快捷键…", "Set hotkey…");
+            overlayToggle.Text = Strings.T("显示悬浮按钮", "Show floating button");
+            flashTurnToggle.Text = Strings.T("到我回合：任务栏闪烁", "My turn: Flash taskbar");
+            focusTurnToggle.Text = Strings.T("到我回合：强制切回炉石", "My turn: Focus Hearthstone");
+            closeGame.Text = Strings.T("关闭炉石", "Close Hearthstone");
+            restartGame.Text = Strings.T("重启炉石", "Restart Hearthstone");
+            closeOverwatch.Text = Strings.T("关闭ow", "Close OW");
+            restartOverwatch.Text = Strings.T("重启ow", "Restart OW");
+            cancelOperation.Text = Strings.T("取消等待", "Cancel wait");
+            diagnosticsMenuItem.Text = Strings.T("保存连接诊断", "Save diagnostics");
+            languageMenuItem.Text = Strings.T("Language / 语言: English", "Language / 语言: 中文");
+            exitMenuItem.Text = Strings.T("退出", "Exit");
+            RefreshHotkeyText();
+            if (overlay != null && !overlay.IsDisposed) overlay.RefreshLanguage();
+        }
+        void ToggleLanguage() {
+            UiLanguage next = Strings.Current == UiLanguage.Zh ? UiLanguage.En : UiLanguage.Zh;
+            Strings.Current = next;
+            preferences.Language = next;
+            RefreshLocalizedText();
+            SavePreferences();
+            Program.Log("LANGUAGE " + Strings.Format(next));
+        }
         void RefreshHotkeyText() {
-            string binding = hotkey.Current == null ? "快捷键未启用" : hotkey.Current.ToString();
-            menu.Items[0].Text = "拔线一次\t" + binding;
+            string binding = hotkey.Current == null ? Strings.T("快捷键未启用", "Hotkey off") : hotkey.Current.ToString();
+            menu.Items[0].Text = Strings.T("拔线一次\t", "Disconnect once\t") + binding;
             tray.Text = "HRL · " + binding;
         }
         void ConfigureHotkey() {
@@ -282,14 +308,14 @@ namespace HsReconnectLite {
             if (!preferences.Save(preferencesPath)) Program.Log("Could not save overlay preferences; current session remains usable.");
         }
         void Reconnect() {
-            StartOperation(delegate(CancellationToken token) { token.ThrowIfCancellationRequested(); disconnectOperation(); return "已关闭对局连接，等待游戏自行重连。"; }, "已拔");
+            StartOperation(delegate(CancellationToken token) { token.ThrowIfCancellationRequested(); disconnectOperation(); return Strings.T("已关闭对局连接，等待游戏自行重连。", "Closed match connection; waiting for Hearthstone to reconnect."); }, Strings.T("已拔", "Done"));
         }
         void GameCommand(bool restart) {
             if (!CanOperate()) return;
             string launcher = null;
             if (restart && !TryProgramPath("battle-net-path.txt", "Battle.net.exe", gameRuntime.LauncherExists, out launcher)) return;
             if (!CanOperate()) return;
-            StartOperation(delegate(CancellationToken token) { return gameActions.Execute(restart, launcher, token); }, restart ? "已启" : "已关");
+            StartOperation(delegate(CancellationToken token) { return gameActions.Execute(restart, launcher, token); }, restart ? Strings.T("已启", "Open") : Strings.T("已关", "Off"));
         }
         void OverwatchCommand(bool restart) {
             if (!CanOperate()) return;
@@ -305,8 +331,8 @@ namespace HsReconnectLite {
             string launcher = null;
             if (restart && !TryProgramPath("battle-net-path.txt", "Battle.net.exe", runtime.LauncherExists, out launcher)) return;
             if (!CanOperate()) return;
-            var actions = new GameActions(runtime, "守望先锋", 4, 8, 0, Program.Log);
-            StartOperation(delegate(CancellationToken token) { return actions.Execute(restart, launcher, token); }, restart ? "已发" : "已关");
+            var actions = new GameActions(runtime, Strings.T("守望先锋", "Overwatch"), 4, 8, 0, Program.Log);
+            StartOperation(delegate(CancellationToken token) { return actions.Execute(restart, launcher, token); }, restart ? Strings.T("已发", "Sent") : Strings.T("已关", "Off"));
         }
         bool TryProgramPath(string configName, string fileName, Func<string, bool> validate, out string path) {
             string config = Path.Combine(Program.DataRoot, configName);
@@ -314,11 +340,11 @@ namespace HsReconnectLite {
             if (!validate(path)) {
                 selectingLauncher = true; hotkey.Suppressed = true;
                 try {
-                    using (var picker = new OpenFileDialog { Title = "选择 " + fileName, Filter = fileName + "|" + fileName, CheckFileExists = true }) {
+                    using (var picker = new OpenFileDialog { Title = Strings.T("选择 ", "Select ") + fileName, Filter = fileName + "|" + fileName, CheckFileExists = true }) {
                         if (picker.ShowDialog() != DialogResult.OK) return false;
                         path = picker.FileName;
-                        if (!validate(path)) { Program.Log("INVALID PROGRAM PATH: " + fileName); overlay.SetFeedback("失败", false, true); return false; }
-                        if (!LauncherPreferences.Save(config, path)) { Program.Log("PROGRAM PATH SAVE FAILED; no game action executed."); overlay.SetFeedback("失败", false, true); return false; }
+                        if (!validate(path)) { Program.Log("INVALID PROGRAM PATH: " + fileName); overlay.SetFeedback(Strings.T("失败", "Fail"), false, true); return false; }
+                        if (!LauncherPreferences.Save(config, path)) { Program.Log("PROGRAM PATH SAVE FAILED; no game action executed."); overlay.SetFeedback(Strings.T("失败", "Fail"), false, true); return false; }
                     }
                 } finally { selectingLauncher = false; hotkey.Suppressed = false; }
             }
@@ -330,7 +356,7 @@ namespace HsReconnectLite {
         void StartOperation(Func<CancellationToken, string> operation, string feedback) {
             if (!CanOperate()) return;
             lastAttempt = clock.ElapsedMilliseconds;
-            pending = true; SetOperationMenus(false); overlay.SetFeedback("稍候", true, false);
+            pending = true; SetOperationMenus(false); overlay.SetFeedback(Strings.T("稍候", "Wait"), true, false);
             var stop = CancellationTokenSource.CreateLinkedTokenSource(actionStop.Token);
             operationStop = stop;
             Task.Run(delegate {
@@ -353,7 +379,7 @@ namespace HsReconnectLite {
             if (exiting) return;
             try {
                 if (failure == null) { overlay.SetFeedback(feedback, false, false); Program.Log("DONE " + result); }
-                else { overlay.SetFeedback(failure is OperationCanceledException ? "已停" : "失败", false, !(failure is OperationCanceledException)); }
+                else { overlay.SetFeedback(failure is OperationCanceledException ? Strings.T("已停", "Stop") : Strings.T("失败", "Fail"), false, !(failure is OperationCanceledException)); }
             } finally { operationStop = null; pending = false; SetOperationMenus(true); }
         }
         static void CloseCurrentConnection() {
@@ -361,10 +387,10 @@ namespace HsReconnectLite {
             var rows = Program.Current(out pid, out ip, out port);
             var target = ConnectionSelector.Select(rows, pid, ip, port);
             Program.Log("TRIGGER logHint=" + (ip ?? "none") + ":" + port + " connections=" + String.Join("; ", rows.Select(r => r.ToString())));
-            if (target == null) throw new InvalidOperationException("未找到唯一对局连接。请在对局中使用；可右键保存连接诊断。");
+            if (target == null) throw new InvalidOperationException(Strings.T("未找到唯一对局连接。请在对局中使用；可右键保存连接诊断。", "No unique match connection found. Trigger during a live match or save diagnostics from the menu."));
             using (var game = Process.GetProcessById((int)pid))
                 if (!String.Equals(game.ProcessName, "Hearthstone", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("游戏进程已变化，请重试。");
+                    throw new InvalidOperationException(Strings.T("游戏进程已变化，请重试。", "Game process changed; try again."));
             NativeTcp.Close(target);
             Program.Log("TCP CLOSED " + target);
         }

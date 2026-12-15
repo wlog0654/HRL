@@ -1,0 +1,43 @@
+# HRL (Hearthstone Reconnect Lite)
+
+> Single-EXE portable Windows x64 utility for Hearthstone (one-click match TCP disconnect, my-turn taskbar flash & force-focus alerts, close/restart with Battle.net window dismissal, historical log cleanup) and Overwatch (close/restart + same-directory NEAC cleanup). Built with system .NET Framework 4.x `csc.exe` (C# 5), zero third-party runtime dependencies, bilingual English / Simplified Chinese UI.
+
+- Repository: https://github.com/wlog0654/HRL
+- Platform: Windows 10 / 11 x64, .NET Framework 4.8
+- Build command: `.\build.ps1` (full, 15 test suites) or `.\build.ps1 -SkipDesktopTests` (CI/headless, 10 test suites)
+- Package command: `.\package.ps1` (outputs `dist\HRL-<ver>-win-x64.zip` + `dist\SHA256SUMS.txt`)
+- CLI flags: `--inspect` (read-only diagnostics), `--smoke` (startup verification), `--idle-probe` (7 s idle check)
+- Local config/logs: `%LOCALAPPDATA%\HsReconnectLite\` (`overlay.ini`, `battle-net-path.txt`, `overwatch-path.txt`, `reconnect-lite.log`, `diagnostics.txt`)
+- Safety boundaries: No DLL injection, no game memory reading, no Windows Firewall changes, no telemetry/uploads, no automatic editing of Hearthstone `log.config` / `client.config`, no background network polling.
+
+## Core Documentation
+
+- [README (English)](README.md): User overview, quick facts, features, usage, path setup, behavior & non-goals, build commands.
+- [README (简体中文)](README.zh-CN.md): Full Simplified Chinese user guide.
+- [AI Agent Guide (`AGENTS.md`)](AGENTS.md): Complete repo map, C# 5 compiler rules, build/test workflow, safety invariants, and localization conventions for AI agents.
+- [Architecture & Verification (English)](docs/architecture.en.md): Detailed design of TCP disconnect, hotkey capture, Battle.net dismissal, OW/NEAC cleanup, turn alerts, log retention, and all 15 test suites.
+- [Architecture & Verification (简体中文)](docs/architecture.md): Simplified Chinese technical architecture reference.
+- [Changelog](CHANGELOG.md): Release history from v1.2.0 through v1.7.0.
+- [Contributing](CONTRIBUTING.md): Contribution rules and PR checklist (EN / ZH).
+- [Security Policy](SECURITY.md): Privilege model and vulnerability reporting (EN / ZH).
+
+## Key Source Entry Points
+
+- [src/Program.cs](src/Program.cs): Entry point, single-instance guard, UAC elevation, CLI modes, `TrayContext`, menu wiring, background task coordination.
+- [src/Strings.cs](src/Strings.cs): Bilingual EN/ZH localization (`UiLanguage`, `Strings.T`, system locale auto-detection).
+- [src/ConnectionSelector.cs](src/ConnectionSelector.cs): Pure match-connection selection logic and port-1119 `GotoGameServe()` verification.
+- [src/NativeTcp.cs](src/NativeTcp.cs): IPv4 TCP enumeration (`GetExtendedTcpTable`) and targeted `SetTcpEntry(DELETE_TCB)`.
+- [src/TurnReminder.cs](src/TurnReminder.cs): Read-only `Power.log` incremental tailer, Battlegrounds/Constructed turn state machine, `FlashWindowEx` & force-focus alerts.
+- [src/GameActions.cs](src/GameActions.cs): Hearthstone/Overwatch close & restart orchestration and verified Battle.net `WM_CLOSE` dismissal.
+- [src/OverwatchRuntime.cs](src/OverwatchRuntime.cs): Handle-verified `Overwatch.exe` + same-directory `OWNeacClient.exe` / `NeacLoader.exe` cleanup.
+- [src/LogRetention.cs](src/LogRetention.cs): Bounded historical Hearthstone log pruning with active-session and reparse-point safety.
+- [src/OverlayInteraction.cs](src/OverlayInteraction.cs): Drag thresholds, multi-monitor clamping, and atomic `overlay.ini` persistence.
+- [src/FloatingButton.cs](src/FloatingButton.cs): Per-pixel alpha topmost non-activating overlay button with DPI adaptation.
+- [src/Hotkey.cs](src/Hotkey.cs): Global hotkey validation and conflict-safe dual-ID registration.
+- [src/HotkeyCapture.cs](src/HotkeyCapture.cs): Temporary foreground-only low-level keyboard hook for hotkey recording.
+
+## Build & CI
+
+- [build.ps1](build.ps1): Compiles `HRL.exe` and compiles/runs all 15 test suites via system `csc.exe` (C# 5).
+- [package.ps1](package.ps1): Explicit-allowlist release packager generating ZIP + `SHA256SUMS.txt`.
+- [.github/workflows/build.yml](.github/workflows/build.yml): Windows CI running `.\package.ps1 -SkipDesktopTests` on `windows-latest` (`en-US`).

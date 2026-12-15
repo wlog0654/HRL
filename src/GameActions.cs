@@ -22,35 +22,33 @@ namespace HsReconnectLite {
         readonly string gameName;
         readonly int launchAttempts, startupChecks, windowChecks;
         readonly Action<string> trace;
-        public GameActions(IGameRuntime runtime, string name = "炉石", int launchAttempts = 6, int startupChecks = 4, int windowChecks = 20, Action<string> trace = null) {
+        public GameActions(IGameRuntime runtime, string name = null, int launchAttempts = 6, int startupChecks = 4, int windowChecks = 20, Action<string> trace = null) {
             this.runtime = runtime; gameName = name; this.launchAttempts = launchAttempts; this.startupChecks = startupChecks; this.windowChecks = windowChecks;
             this.trace = trace;
         }
-        void Record(string message) { if (trace != null) trace(gameName + ": " + message); }
+        string GameLabel() { return String.IsNullOrEmpty(gameName) ? Strings.T("炉石", "Hearthstone") : gameName; }
+        void Record(string message) { if (trace != null) trace(GameLabel() + ": " + message); }
         public string Execute(bool restart, string launcher, CancellationToken cancellation, bool startOnly = false) {
-            try { return ExecuteCore(restart, launcher, cancellation, startOnly).Replace("炉石", gameName); }
-            catch (InvalidOperationException ex) {
-                if (gameName == "炉石") throw;
-                throw new InvalidOperationException(ex.Message.Replace("炉石", gameName), ex);
-            }
+            return ExecuteCore(restart, launcher, cancellation, startOnly);
         }
         string ExecuteCore(bool restart, string launcher, CancellationToken cancellation, bool startOnly) {
+            string label = GameLabel();
             // Validate before closing the game: a stale path must never leave it closed.
-            if (restart && !runtime.LauncherExists(launcher)) throw new InvalidOperationException("找不到 Battle.net.exe，请重新选择战网启动器。");
+            if (restart && !runtime.LauncherExists(launcher)) throw new InvalidOperationException(Strings.T("找不到 Battle.net.exe，请重新选择战网启动器。", "Battle.net.exe not found; select the Battle.net launcher again."));
             cancellation.ThrowIfCancellationRequested();
             bool wasRunning = runtime.IsRunning();
             if (startOnly && wasRunning) return CompleteRestart(launcher, cancellation);
             if (wasRunning) runtime.CloseTree();
             int checks = 0;
             while (runtime.IsRunning()) {
-                if (checks++ >= 10) throw new InvalidOperationException("炉石未能在 5 秒内退出，已停止操作。");
+                if (checks++ >= 10) throw new InvalidOperationException(Strings.T(label + "未能在 5 秒内退出，已停止操作。", label + " did not exit within 5 seconds; stopped."));
                 runtime.Delay(500, cancellation);
             }
             cancellation.ThrowIfCancellationRequested();
             var cleanup = runtime as IGameExitCleanup;
             if (cleanup != null) { Record("cleanup begin"); cleanup.CleanupAfterExit(cancellation); Record("cleanup complete"); }
             cancellation.ThrowIfCancellationRequested();
-            if (!restart) return wasRunning ? "炉石已关闭。" : "炉石未运行，无需关闭。";
+            if (!restart) return wasRunning ? Strings.T(label + "已关闭。", label + " closed.") : Strings.T(label + "未运行，无需关闭。", label + " is not running.");
             if (wasRunning) runtime.Delay(3000, cancellation);
             for (int attempt = 0; attempt < launchAttempts; attempt++) {
                 cancellation.ThrowIfCancellationRequested();
@@ -65,7 +63,7 @@ namespace HsReconnectLite {
                     if (runtime.IsRunning()) return CompleteRestart(launcher, cancellation);
                 }
             }
-            throw new InvalidOperationException("已发送 " + launchAttempts + " 次启动请求，仍未检测到炉石。请检查战网是否已登录、是否正在更新。不会继续重试。");
+            throw new InvalidOperationException(Strings.T("已发送 " + launchAttempts + " 次启动请求，仍未检测到" + label + "。请检查战网是否已登录、是否正在更新。不会继续重试。", "Sent " + launchAttempts + " launch requests without detecting " + label + ". Check Battle.net login or updates; not retrying."));
         }
         bool LaunchReceived() { var progress = runtime as IGameLaunchProgress; return progress != null && progress.HasLaunchStarted(); }
         string CompleteLaunchRequest(string launcher, CancellationToken cancellation) {
@@ -73,15 +71,16 @@ namespace HsReconnectLite {
             Record("OW/NEAC launch receipt confirmed; release wait without requiring game window");
             try { runtime.RequestLauncherClose(launcher); }
             catch (ArgumentException) { } catch (Win32Exception) { } catch (InvalidOperationException) { }
-            return "已检测到 OW 启动流程；完成授权后等待游戏启动。";
+            return Strings.T("已检测到 OW 启动流程；完成授权后等待游戏启动。", "Detected OW launch flow; waiting for game startup after authorization.");
         }
         string CompleteRestart(string launcher, CancellationToken cancellation) {
+            string label = GameLabel();
             if (runtime is IGameLaunchProgress) return CompleteLaunchRequest(launcher, cancellation);
             // Wait only during this restart. Do not close the launcher while login or
             // updates might still require attention, or if the game exits again.
             for (int check = 0; check < windowChecks; check++) {
                 cancellation.ThrowIfCancellationRequested();
-                if (!runtime.IsRunning()) throw new InvalidOperationException("炉石在启动期间退出，已保留战网窗口。");
+                if (!runtime.IsRunning()) throw new InvalidOperationException(Strings.T(label + "在启动期间退出，已保留战网窗口。", label + " exited during startup; kept Battle.net window."));
                 bool ready;
                 try { ready = runtime.IsGameWindowReady(); }
                 catch (Win32Exception) { break; }
@@ -93,11 +92,13 @@ namespace HsReconnectLite {
                     catch (ArgumentException) { /* Launcher exited before PID revalidation. */ }
                     catch (Win32Exception) { }
                     catch (InvalidOperationException) { }
-                    return sent ? "炉石窗口已出现，已向战网主窗口发送关闭请求。" : "炉石窗口已出现；如战网仍显示，可手动点叉收起。";
+                    return sent
+                        ? Strings.T(label + "窗口已出现，已向战网主窗口发送关闭请求。", label + " window appeared; requested Battle.net window close.")
+                        : Strings.T(label + "窗口已出现；如战网仍显示，可手动点叉收起。", label + " window appeared; close Battle.net manually if still shown.");
                 }
                 runtime.Delay(500, cancellation);
             }
-            return "已检测到炉石进程，但尚未确认游戏窗口，已保留战网窗口。";
+            return Strings.T("已检测到" + label + "进程，但尚未确认游戏窗口，已保留战网窗口。", "Detected " + label + " process without confirmed window; kept Battle.net window.");
         }
     }
     public static class LauncherWindowPolicy {
@@ -173,19 +174,19 @@ namespace HsReconnectLite {
                 FileName = Path.Combine(Environment.SystemDirectory, "taskkill.exe"), Arguments = "/F /T /IM " + processName + ".exe",
                 UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden
             })) {
-                if (command == null) throw new InvalidOperationException("无法启动炉石关闭命令。");
+                if (command == null) throw new InvalidOperationException(Strings.T("无法启动游戏关闭命令。", "Could not start taskkill for the game."));
                 if (!command.WaitForExit(5000)) {
                     try { command.Kill(); } catch (InvalidOperationException) { }
-                    throw new InvalidOperationException("关闭命令超时，已停止操作。");
+                    throw new InvalidOperationException(Strings.T("关闭命令超时，已停止操作。", "Close command timed out; stopped."));
                 }
-                if (command.ExitCode != 0 && IsRunning()) throw new InvalidOperationException("关闭炉石失败，请检查进程权限。");
+                if (command.ExitCode != 0 && IsRunning()) throw new InvalidOperationException(Strings.T("关闭游戏失败，请检查进程权限。", "Could not close game process; check permissions."));
             }
         }
         public void Launch(string path) {
             using (var launcher = Process.Start(new ProcessStartInfo {
                 FileName = path, WorkingDirectory = Path.GetDirectoryName(path), Arguments = "--exec=\"launch " + productCode + "\"", UseShellExecute = false
             })) {
-                if (launcher == null) throw new InvalidOperationException("无法向战网发送启动请求。");
+                if (launcher == null) throw new InvalidOperationException(Strings.T("无法向战网发送启动请求。", "Could not send launch request to Battle.net."));
             }
         }
         public void Delay(int milliseconds, CancellationToken cancellation) {

@@ -1,4 +1,11 @@
-# 更新记录
+# Changelog / 更新记录
+
+## 1.7.0 — 2026-12-15
+
+- **Bilingual UI (EN / 简体中文)** / **软件中英文支持**：新增零依赖本地化模块 `Strings.cs`，首次运行按 Windows 显示语言自动选择中英文；在悬浮按钮和托盘共享右键菜单中新增 `Language / 语言` 一键即时切换，并将偏好保存至 `overlay.ini`（`lang=zh|en`）。
+- **Bilingual Documentation** / **中英文文档**：`README.md`（English）与 `README.zh-CN.md`（简体中文）双语齐备，补充英文架构文档 `docs/architecture.en.md`，并将 `CONTRIBUTING.md`、`SECURITY.md` 升级为中英双语。
+- **AI Agent Repository Support** / **AI Agent 仓库适配**：新增 `AGENTS.md`、`llms.txt`、`CLAUDE.md` 与 `.github/copilot-instructions.md`，提供结构化模块索引、C# 5 编译器约束、构建测试命令与安全边界说明，便于 AI Agent 快速准确阅读和协作。
+- **Tests** / **测试**：新增 `LocalizationTests`，并升级跨区域测试覆盖，确保在 `zh-CN` 与 `en-US`（GitHub Actions）环境下全部通过。
 
 ## 1.6.0 — 2026-12-15
 

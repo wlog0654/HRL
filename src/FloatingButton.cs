@@ -21,7 +21,7 @@ namespace HsReconnectLite {
         public Action DisplayChangedCallback;
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct NativeRect { public int Left, Top, Right, Bottom; }
-        string label = "拔线";
+        string label = Strings.DefaultButtonLabel();
         Color accent = Color.FromArgb(151, 224, 203);
         bool busy;
         bool subscribed;
@@ -47,7 +47,7 @@ namespace HsReconnectLite {
             var area = Screen.PrimaryScreen.WorkingArea;
             Location = KeepOnScreen(savedPosition ?? new Point(area.Right - Width - 24, area.Top + area.Height / 2));
             feedbackTimer = new System.Windows.Forms.Timer { Interval = 2200 };
-            feedbackTimer.Tick += delegate { feedbackTimer.Stop(); label = "拔线"; accent = Color.FromArgb(151, 224, 203); RefreshSurface(); };
+            feedbackTimer.Tick += delegate { feedbackTimer.Stop(); label = Strings.DefaultButtonLabel(); accent = Color.FromArgb(151, 224, 203); RefreshSurface(); };
             SystemEvents.DisplaySettingsChanged += DisplayChanged; subscribed = true;
             ready = true;
         }
@@ -132,6 +132,12 @@ namespace HsReconnectLite {
         protected override void OnMouseCaptureChanged(EventArgs e) {
             base.OnMouseCaptureChanged(e);
             if (!Capture && gesture.Active) { gesture.Cancel(); Cursor = Cursors.Default; Location = KeepOnScreen(Location); if (moved != null) moved(); }
+        }
+        public void RefreshLanguage() {
+            if (!busy && !feedbackTimer.Enabled) {
+                label = Strings.DefaultButtonLabel();
+                RefreshSurface();
+            }
         }
         public void SetFeedback(string text, bool processing, bool error) {
             feedbackTimer.Stop(); busy = processing; label = text;

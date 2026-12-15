@@ -1,5 +1,7 @@
 # 实现与验证范围
 
+[English](architecture.en.md) | 简体中文
+
 程序入口负责单实例、按需 UAC 提权和只读诊断；`TrayContext` 将悬浮窗、托盘与快捷键汇入同一个异步操作，并进行防重入与两秒防连按。进程、连接及游戏日志线索每次重新读取。
 
 `ConnectionSelector` 只选择唯一可靠的对局连接，`NativeTcp` 使用 IP Helper API 枚举 IPv4 TCP 表并通过 `SetTcpEntry(DELETE_TCB)` 关闭目标。拔线操作不会注入 DLL、读取游戏内存、修改防火墙或结束游戏进程。IPv6、UDP 与特殊代理拓扑不在当前实现范围内。
@@ -12,12 +14,15 @@ Windows 会先分发已注册的快捷键，普通窗口的按键事件无法完
 
 `FloatingButton` 使用逐像素透明窗口，鼠标点击不激活游戏外窗口，拖动使用系统阈值；显示器变化与 DPI 变化时重新定位和绘制。菜单使用 Windows 原生弹出菜单，资源按使用周期释放。
 
+`Strings.cs` 提供零依赖中英文切换（`UiLanguage.Zh` / `UiLanguage.En`）：启动时优先读取 `overlay.ini` 中的 `lang`，缺省时按 `CultureInfo.CurrentUICulture` 自动选择（中文系统默认中文，其他系统默认英文）。右键悬浮按钮或托盘图标中的 `Language / 语言` 可即时刷新所有菜单、托盘提示与悬浮按钮文字，并原子保存 `lang=zh|en`。
+
 ## 自动验证
 
 `LogRetentionTests` 在独立临时目录中验证容量水位、旧到新删除、当前及最新会话保护、锁定文件跳过、取消和路径边界，不读取或删除真实游戏日志。
 
 | 测试 | 验证范围 |
 | --- | --- |
+| LocalizationTests | 语言标识解析、格式化、中英文文案与按钮默认文字切换、`GameActions`/`HotkeyRegistration` 本地化错误及 `overlay.ini` `lang` 持久化 |
 | LogRetentionTests | 容量水位、旧到新删除、当前及最新会话保护、锁定文件跳过、取消与路径边界 |
 | TurnReminderTests | 酒馆单双人回合状态机、战斗动画期间屏蔽、重连、构筑模式、UTF-8 分片尾读与开关启停 |
 | SelectionTests | 旧日志、目标 PID、登录端口、多候选与不可靠目标拒绝 |
@@ -80,7 +85,7 @@ Log.FileSizeLimit.Int=-1
 
 清理不跟随路径上的重解析点，不递归删除目录，不处理其他扩展名；删除前复核路径、长度及修改时间，变化或锁定文件跳过。退出时取消后续清理，清理失败与拔线互不影响。只写本地结果，不显示系统通知。该功能不修改游戏日志配置，不解除客户端的 10 MB 单文件上限，也不能让已停止写入的日志恢复。
 
-运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、位置以及回合提醒开关（`flashOnTurn`、`focusOnTurn`，默认关闭）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
+运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、位置、回合提醒开关（`flashOnTurn`、`focusOnTurn`，默认关闭）以及界面语言（`lang=zh|en`，缺省时跟随系统语言）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
 
 `reconnect-lite.log` 为本地运行日志，超过约 1 MiB 时轮换，最多保留一份 `.old`。右键“保存连接诊断”或执行 `HRL.exe --inspect` 可生成 `diagnostics.txt`，该操作只读取连接信息，不拔线。日志和诊断可能包含路径、PID 与服务器地址，提交 Issue 前请先脱敏；程序不会自动上传。
 

@@ -37,10 +37,10 @@ class TrayIntegrationTests {
             Trigger(context); Trigger(context); Pump(200);
             Check("rapid repeated requests invoke operation once", count == 1);
             Check("network work runs off the UI thread", workerThread != mainThread);
-            Check("success feedback returns to UI thread", (string)Field(overlay, "label") == "已拔");
+            Check("success feedback returns to UI thread", (string)Field(overlay, "label") == Strings.T("已拔", "Done"));
             Trigger(context); Pump(50); Check("shared two-second cooldown rejects another source", count == 1);
             Pump(1900); fail = true; Trigger(context); Pump(200);
-            Check("failed operation is reported without crashing UI", count == 2 && (string)Field(overlay, "label") == "失败");
+            Check("failed operation is reported without crashing UI", count == 2 && (string)Field(overlay, "label") == Strings.T("失败", "Fail"));
             Check("error path never accesses window from worker thread", crossThreadFailures == 0);
             var toggle = (ToolStripMenuItem)Field(context, "overlayToggle");
             toggle.PerformClick(); Check("tray menu hides overlay", !overlay.Visible && !toggle.Checked);
