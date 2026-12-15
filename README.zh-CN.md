@@ -33,16 +33,21 @@
 
 ## Linux 使用与构建（Proton / Wine / Faugus / Steam / Lutris，X11）
 
-仅给约 200 行 C 断线器 `hrl-sock-destroy` 赋 `cap_net_admin=ep`，桌面 GUI 全程普通权限运行。
+仅给约 200 行 C 断线器 `hrl-sock-destroy` 赋 `cap_net_admin=ep`，桌面 GUI 全程普通权限运行。使用方式与 Windows 版完全一致（单击悬浮按钮或按 `Ctrl+Shift+R` 拔线，右键图标设置全部功能）。
+
+1. 前往 [Releases](https://github.com/wlog0654/HRL/releases/latest) 下载 `HRL-<版本>-linux-x86_64.tar.gz` 并解压。
+2. 安装 Python 桌面依赖后运行 `./install.sh`（自动安装到 `~/.local`、创建应用菜单图标、执行一次 `setcap` 授权并做回环自测，无需自己编译）：
 
 ```bash
-sudo apt install gcc python3-pyqt5 python3-xlib
-cd linux && make test && make install
-sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy
+# Ubuntu / Debian（Arch: python-pyqt5 python-xlib ｜ Fedora: python3-qt5 python3-xlib）
+sudo apt install python3-pyqt5 python3-xlib
 
-~/.local/libexec/hrl-sock-destroy --self-test  # 安全回环自测
-hrl-linux                                      # 或从应用菜单搜 HRL 启动
+./install.sh
 ```
+
+3. 在应用程序菜单搜索 **HRL** 点击启动（或在终端运行 `hrl-linux`）。卸载执行 `~/.local/share/hrl-linux/uninstall.sh`。
+
+从源码构建并打包：`sh linux/package.sh`（编译、跑完 17 项测试并生成 `dist/HRL-*-linux-*.tar.gz`）。
 
 命令行参数：`--inspect`（只读连接诊断）、`--smoke`（启动自检）、`--disconnect`（Linux 单次拔线）/ `--idle-probe`（Windows）。
 

@@ -33,16 +33,21 @@ Build & test from source (PowerShell, built-in `csc.exe`, zero NuGet deps):
 
 ## Linux (Proton / Wine / Faugus / Steam / Lutris, X11)
 
-Only the ~200-line C helper (`hrl-sock-destroy`) gets `cap_net_admin=ep`; the PyQt5 desktop GUI runs unprivileged.
+Only the ~200-line C helper (`hrl-sock-destroy`) gets `cap_net_admin=ep`; the desktop GUI runs unprivileged. Usage is identical to Windows (floating button, tray right-click menu, `Ctrl+Shift+R`).
+
+1. Download `HRL-<ver>-linux-x86_64.tar.gz` from [Releases](https://github.com/wlog0654/HRL/releases/latest) and extract it.
+2. Install Python GUI deps and run `./install.sh` (installs to `~/.local`, creates the App Menu icon, grants `cap_net_admin` once, and runs a loopback self-test):
 
 ```bash
-sudo apt install gcc python3-pyqt5 python3-xlib
-cd linux && make test && make install
-sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy
+# Ubuntu / Debian (Arch: python-pyqt5 python-xlib | Fedora: python3-qt5 python3-xlib)
+sudo apt install python3-pyqt5 python3-xlib
 
-~/.local/libexec/hrl-sock-destroy --self-test  # Safe loopback check
-hrl-linux                                      # Or launch from App Menu
+./install.sh
 ```
+
+3. Launch **HRL** from your Application Menu (or run `hrl-linux`). Uninstall anytime with `~/.local/share/hrl-linux/uninstall.sh`.
+
+Build & package from source: `sh linux/package.sh` (runs all 17 tests and outputs `dist/HRL-*-linux-*.tar.gz`).
 
 CLI flags: `--inspect` (read-only diagnostics), `--smoke`, `--disconnect` (Linux) / `--idle-probe` (Windows).
 

@@ -9,9 +9,8 @@
   - Data: `%LOCALAPPDATA%\HsReconnectLite\`
 - Linux (`linux/`): Linux x86_64, X11, kernel `CONFIG_INET_DIAG_DESTROY=y` (Proton/Wine/Faugus/Steam/Lutris)
   - Deps: `gcc`, `python3-pyqt5`, `python3-xlib`
-  - Build/test: `cd linux && make test` (17 unit tests)
-  - Install/cap: `cd linux && make install && sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy`
-  - Uninstall: `cd linux && make uninstall`
+  - Build/test/package: `cd linux && make test` (17 unit tests) · `sh linux/package.sh` (outputs `dist/HRL-<ver>-linux-x86_64.tar.gz`)
+  - Release install/uninstall: extract tarball and run `./install.sh` (or `./install.sh --no-setcap`) · `~/.local/share/hrl-linux/uninstall.sh`
   - Helper self-test: `~/.local/libexec/hrl-sock-destroy --self-test` (exit `0` ok, `2` missing `CAP_NET_ADMIN`, `3` not established/not owned)
   - CLI: `hrl-linux --inspect | --smoke | --disconnect`
   - Env: `HRL_SOCK_HELPER`, `XDG_DATA_HOME` · Data: `~/.local/share/HsReconnectLite/`
