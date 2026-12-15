@@ -34,7 +34,7 @@ Run from repository root in Windows PowerShell:
 # Headless / CI mode (runs 10 non-desktop suites; skips 5 GUI suites)
 .\build.ps1 -SkipDesktopTests
 
-# Build, test, and package dist\HRL-<ver>-win-x64.zip + dist\SHA256SUMS.txt
+# Build, test, and package dist\HRL-<ver>-win-x64.zip
 .\package.ps1
 .\package.ps1 -SkipDesktopTests
 

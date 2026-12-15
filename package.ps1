@@ -19,6 +19,4 @@ Copy-Item -LiteralPath "$PSScriptRoot\assets\icon.png" -Destination "$stagingRoo
 New-Item -ItemType Directory -Path $distRoot -Force | Out-Null
 $zipPath = Join-Path $distRoot "$releaseName.zip"
 Compress-Archive -LiteralPath $stagingRoot -DestinationPath $zipPath -Force
-$hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText((Join-Path $distRoot 'SHA256SUMS.txt'), "$hash  $releaseName.zip`n", [Text.Encoding]::ASCII)
 Write-Host "Package: $zipPath"

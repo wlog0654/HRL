@@ -33,7 +33,4 @@ install -m 0644 "$REPO_ROOT/LICENSE" "$REPO_ROOT/README.md" "$REPO_ROOT/README.z
 
 TAR_PATH="$DIST_DIR/${RELEASE_NAME}.tar.gz"
 tar -czf "$TAR_PATH" -C "$STAGE_PARENT" "$RELEASE_NAME"
-
-(cd "$DIST_DIR" && sha256sum "${RELEASE_NAME}.tar.gz" > "SHA256SUMS-linux.txt")
 echo "Package: $TAR_PATH"
-cat "$DIST_DIR/SHA256SUMS-linux.txt"
