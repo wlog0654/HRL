@@ -2,16 +2,14 @@
 
 ## 1.8.0 — 2026-12-16
 
-- **Linux Support (`linux/`)** / **新增 Linux 版支持**：为在 Linux（Proton / Wine / Faugus Launcher / Steam / Lutris，X11 桌面）下游玩《炉石传说》的用户新增原生移植版，完整覆盖一键精准拔线、`Power.log` 回合开始提醒（任务栏闪烁与强制切回）、历史日志定量清理、炉石关闭/重启、只读诊断（`--inspect`）与中英双语界面。
-- **Privilege-Isolated Netlink Disconnect** / **最小权限 Netlink 断线器**：新增约 200 行纯 C 组件 `linux/native/hrl_sock_destroy.c`，通过内核 `NETLINK_SOCK_DIAG`（`SOCK_DESTROY`）仅销毁唯一确认的 `Hearthstone.exe` 对局 IPv4 TCP 连接（二次校验同 UID、进程名与 inode），不碰防火墙、不读内存、主 GUI 全程普通权限运行。
-- **Linux Tests, Packaging & CI** / **Linux 测试、安装与 CI**：新增 17 项 Linux 离线单元测试与本地回环自测（`--self-test`）、`linux/Makefile`（支持 `make install` 安装到 `~/.local` 以兼容双系统 NTFS 仓库）、中英文 Linux 文档及 Ubuntu 24.04 GitHub Actions CI 任务。
+- 新增 Linux 移植版（`linux/`），支持在 Proton / Wine / Faugus / Steam / Lutris（X11 桌面）下使用《炉石传说》一键精准拔线、`Power.log` 回合提醒（任务栏闪烁与强制切回）、历史日志清理、强关/重启与中英双语界面。
+- 断线底层采用约 200 行独立 C 组件（`hrl-sock-destroy`，仅需 `cap_net_admin=ep`），通过内核 Netlink `SOCK_DESTROY` 仅销毁唯一确认的对局 IPv4 TCP 连接，GUI 全程普通权限运行。
+- 补充 17 项 Linux 离线单测、`make install` 与 Ubuntu 24.04 CI 任务。
 
 ## 1.7.0 — 2026-12-15
 
-- **Bilingual UI (EN / 简体中文)** / **软件中英文支持**：新增零依赖本地化模块 `Strings.cs`，首次运行按 Windows 显示语言自动选择中英文；在悬浮按钮和托盘共享右键菜单中新增 `Language / 语言` 一键即时切换，并将偏好保存至 `overlay.ini`（`lang=zh|en`）。
-- **Bilingual Documentation** / **中英文文档**：`README.md`（English）与 `README.zh-CN.md`（简体中文）双语齐备，补充英文架构文档 `docs/architecture.en.md`，并将 `CONTRIBUTING.md`、`SECURITY.md` 升级为中英双语。
-- **AI Agent Repository Support** / **AI Agent 仓库适配**：新增 `AGENTS.md`、`llms.txt`、`CLAUDE.md` 与 `.github/copilot-instructions.md`，提供结构化模块索引、C# 5 编译器约束、构建测试命令与安全边界说明，便于 AI Agent 快速准确阅读和协作。
-- **Tests** / **测试**：新增 `LocalizationTests`，并升级跨区域测试覆盖，确保在 `zh-CN` 与 `en-US`（GitHub Actions）环境下全部通过。
+- 新增界面中英文支持：首次启动按系统显示语言自动选择中文或英文，在悬浮按钮与托盘右键菜单中通过 `Language / 语言` 即时切换并保存到 `overlay.ini`。
+- 补充英文 `README.md` 与 `docs/architecture.en.md`，新增 `LocalizationTests` 并验证 `zh-CN` / `en-US` 双区域测试通过。
 
 ## 1.6.0 — 2026-12-15
 

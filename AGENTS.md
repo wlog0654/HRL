@@ -81,8 +81,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 ### Docs & Packaging
 - `README.md` (English), `README.zh-CN.md` (Simplified Chinese)
 - `docs/architecture.en.md` (English), `docs/architecture.md` (Simplified Chinese)
-- `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `LICENSE`
-- `llms.txt`, `CLAUDE.md`, `.github/copilot-instructions.md`
+- `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`, `LICENSE`, `llms.txt`
 - `package.ps1`: Uses an **explicit allowlist** to assemble `dist\HRL-<ver>-win-x64.zip`. Never package test binaries, build caches, or machine-local configs.
 
 ## 5. Hard Safety, Privacy & Architectural Invariants
@@ -100,7 +99,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 - **Keep floating button & tray menus unified**: Both share `TrayContext.menu` via `NativeContextMenu.Show`. Any new menu item automatically appears on both right-click menus and must be refreshed in `RefreshLocalizedText()`.
 - **Cross-locale tests**: CI runs on `en-US` while many contributors run on `zh-CN`. Never assert a hardcoded single-language string without setting `Strings.Current` (and restoring it in `finally`) or asserting via `Strings.T(...)`.
 - **Atomic config persistence**: New `overlay.ini` fields must have safe defaults when absent or corrupted and preserve backward compatibility with existing configs.
-- **Version bumps**: Update `AssemblyVersion` & `AssemblyFileVersion` in `src/AssemblyInfo.cs` and `__version__` in `linux/hrl_linux/__init__.py`, document changes in `CHANGELOG.md`, and keep `README.md`, `README.zh-CN.md`, `linux/README*.md`, `llms.txt`, and `docs/architecture*.md` in sync.
+- **Version bumps**: Update `AssemblyVersion` & `AssemblyFileVersion` in `src/AssemblyInfo.cs` and `__version__` in `linux/hrl_linux/__init__.py`, document changes in `CHANGELOG.md`, and keep `README.md`, `README.zh-CN.md`, `llms.txt`, and `docs/architecture*.md` in sync.
 
 ## 7. Linux Subproject (`linux/`)
 
