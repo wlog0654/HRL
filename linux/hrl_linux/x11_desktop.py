@@ -1,0 +1,355 @@
+"""X11 desktop integration: global hotkeys (XGrabKey) and EWMH window flash/focus by _NET_WM_PID."""
+
+from __future__ import annotations
+
+import os
+import select
+import threading
+import time
+from typing import Callable, List, Optional, Tuple
+
+from .config_store import HotkeyBinding, MOD_ALT, MOD_CTRL, MOD_SHIFT
+from .strings import Strings
+
+try:
+    from Xlib import X, XK, display as xdisplay, error as xerror, protocol
+    HAS_XLIB = True
+except ImportError:
+    HAS_XLIB = False
+
+
+def _is_x11_session() -> bool:
+    if not HAS_XLIB:
+        return False
+    return bool(os.environ.get("DISPLAY"))
+
+
+def _keysym_for_key(key: str) -> int:
+    k = key.upper()
+    if len(k) == 1 and "A" <= k <= "Z":
+        return XK.string_to_keysym(k.lower())
+    if len(k) == 1 and "0" <= k <= "9":
+        return XK.string_to_keysym(k)
+    if k.startswith("F") and k[1:].isdigit():
+        return XK.string_to_keysym(k)
+    return 0
+
+
+def _x11_mod_mask(modifiers: int) -> int:
+    mask = 0
+    if modifiers & MOD_CTRL:
+        mask |= X.ControlMask
+    if modifiers & MOD_ALT:
+        mask |= X.Mod1Mask
+    if modifiers & MOD_SHIFT:
+        mask |= X.ShiftMask
+    return mask
+
+
+class X11WindowAlerter:
+    """Flashes taskbar / focuses Hearthstone window matched strictly by _NET_WM_PID."""
+
+    def __init__(self, log_fn: Optional[Callable[[str], None]] = None) -> None:
+        self._log_fn = log_fn
+
+    def alert_turn_start(self, pid: int, flash: bool, focus: bool) -> bool:
+        if not (flash or focus) or not _is_x11_session():
+            return False
+        dpy = None
+        try:
+            dpy = xdisplay.Display()
+            root = dpy.screen().root
+            win = self._find_window_by_pid(dpy, root, pid)
+            if win is None:
+                return False
+
+            if self._is_foreground_and_visible(dpy, root, win):
+                return False
+
+            if focus:
+                self._focus_window(dpy, root, win)
+                dpy.sync()
+                if flash:
+                    # Wait briefly; if WM blocked focus stealing, fall back to taskbar flash
+                    time.sleep(0.08)
+                    if not self._is_foreground_and_visible(dpy, root, win):
+                        self._flash_window(dpy, root, win)
+                        dpy.sync()
+                return True
+
+            if flash:
+                self._flash_window(dpy, root, win)
+                dpy.sync()
+                return True
+            return False
+        except Exception as exc:
+            if self._log_fn:
+                self._log_fn(f"X11WindowAlerter error: {exc}")
+            return False
+        finally:
+            if dpy is not None:
+                try:
+                    dpy.close()
+                except Exception:
+                    pass
+
+    @staticmethod
+    def _find_window_by_pid(dpy, root, target_pid: int):
+        net_client_list = dpy.intern_atom("_NET_CLIENT_LIST")
+        net_wm_pid = dpy.intern_atom("_NET_WM_PID")
+        prop = root.get_full_property(net_client_list, X.AnyPropertyType)
+        if prop is None or not prop.value:
+            return None
+        for wid in prop.value:
+            try:
+                w = dpy.create_resource_object("window", int(wid))
+                p = w.get_full_property(net_wm_pid, X.AnyPropertyType)
+                if p is not None and p.value and int(p.value[0]) == target_pid:
+                    return w
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
+    def _is_foreground_and_visible(dpy, root, win) -> bool:
+        net_active = dpy.intern_atom("_NET_ACTIVE_WINDOW")
+        prop = root.get_full_property(net_active, X.AnyPropertyType)
+        if prop is None or not prop.value or int(prop.value[0]) != int(win.id):
+            return False
+        net_wm_state = dpy.intern_atom("_NET_WM_STATE")
+        hidden = dpy.intern_atom("_NET_WM_STATE_HIDDEN")
+        st = win.get_full_property(net_wm_state, X.AnyPropertyType)
+        if st is not None and st.value and hidden in st.value:
+            return False
+        return True
+
+    @staticmethod
+    def _flash_window(dpy, root, win) -> None:
+        net_wm_state = dpy.intern_atom("_NET_WM_STATE")
+        demands = dpy.intern_atom("_NET_WM_STATE_DEMANDS_ATTENTION")
+        ev = protocol.event.ClientMessage(
+            window=win,
+            client_type=net_wm_state,
+            data=(32, [1, demands, 0, 2, 0]),  # _NET_WM_STATE_ADD = 1
+        )
+        root.send_event(ev, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+
+    @staticmethod
+    def _focus_window(dpy, root, win) -> None:
+        net_wm_state = dpy.intern_atom("_NET_WM_STATE")
+        hidden = dpy.intern_atom("_NET_WM_STATE_HIDDEN")
+        # Restore if minimized
+        unhide = protocol.event.ClientMessage(
+            window=win,
+            client_type=net_wm_state,
+            data=(32, [0, hidden, 0, 2, 0]),  # _NET_WM_STATE_REMOVE = 0
+        )
+        root.send_event(unhide, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+
+        net_active = dpy.intern_atom("_NET_ACTIVE_WINDOW")
+        activate = protocol.event.ClientMessage(
+            window=win,
+            client_type=net_active,
+            data=(32, [2, X.CurrentTime, 0, 0, 0]),  # source=2 (pager/utility)
+        )
+        root.send_event(activate, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+
+
+class X11HotkeyManager:
+    """Global X11 hotkey manager with conflict detection, safe rollback, and zero-CPU idle."""
+
+    _LOCK_COMBOS = (0, X.LockMask if HAS_XLIB else 0, X.Mod2Mask if HAS_XLIB else 0, (X.LockMask | X.Mod2Mask) if HAS_XLIB else 0)
+
+    def __init__(
+        self,
+        callback: Callable[[], None],
+        log_fn: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        self._callback = callback
+        self._log_fn = log_fn
+        self._lock = threading.Lock()
+        self._current: Optional[HotkeyBinding] = None
+        self._current_grab: Optional[Tuple[int, int]] = None  # (keycode, mod_mask)
+        self.suppressed: bool = False
+        self._disposed: bool = False
+        self._dpy = None
+        self._root = None
+        self._wake_r, self._wake_w = os.pipe()
+        self._thread: Optional[threading.Thread] = None
+
+        if _is_x11_session():
+            try:
+                self._dpy = xdisplay.Display()
+                self._root = self._dpy.screen().root
+                self._root.change_attributes(event_mask=X.KeyPressMask)
+                self._thread = threading.Thread(
+                    target=self._event_loop, name="hrl-x11-hotkey", daemon=True
+                )
+                self._thread.start()
+            except Exception as exc:
+                if self._log_fn:
+                    self._log_fn(f"X11 hotkey init failed: {exc}")
+                self._dpy = None
+                self._root = None
+
+    @property
+    def current(self) -> Optional[HotkeyBinding]:
+        with self._lock:
+            return self._current
+
+    @property
+    def available(self) -> bool:
+        return self._dpy is not None and not self._disposed
+
+    def _wake(self) -> None:
+        try:
+            os.write(self._wake_w, b"x")
+        except OSError:
+            pass
+
+    def _grab_combo(self, keycode: int, mod_mask: int) -> bool:
+        grabbed: List[int] = []
+        for lock_bits in self._LOCK_COMBOS:
+            catcher = xerror.CatchError(xerror.BadAccess)
+            self._root.grab_key(
+                keycode,
+                mod_mask | lock_bits,
+                True,
+                X.GrabModeAsync,
+                X.GrabModeAsync,
+                onerror=catcher,
+            )
+            self._dpy.sync()
+            if catcher.get_error() is not None:
+                for prev in grabbed:
+                    try:
+                        self._root.ungrab_key(keycode, mod_mask | prev)
+                    except Exception:
+                        pass
+                self._dpy.sync()
+                return False
+            grabbed.append(lock_bits)
+        return True
+
+    def _ungrab_combo(self, keycode: int, mod_mask: int) -> None:
+        for lock_bits in self._LOCK_COMBOS:
+            try:
+                self._root.ungrab_key(keycode, mod_mask | lock_bits)
+            except Exception:
+                pass
+        try:
+            self._dpy.sync()
+        except Exception:
+            pass
+
+    def try_change(
+        self,
+        binding: Optional[HotkeyBinding],
+        persist: Optional[Callable[[], bool]] = None,
+    ) -> Tuple[bool, Optional[str]]:
+        if self._disposed:
+            return False, Strings.t("快捷键服务已关闭。", "Hotkey service is closed.")
+        if binding is None or not binding.is_valid:
+            return False, Strings.t(
+                "请按 Ctrl / Alt / Shift 加字母或数字，或 F1–F24（F12 除外）。",
+                "Press Ctrl / Alt / Shift + a letter or digit, or F1-F24 (except F12).",
+            )
+        if not self.available:
+            return False, Strings.t(
+                "当前不是 X11 会话，全局快捷键不可用（仍可使用悬浮按钮与托盘）。",
+                "Global hotkeys require X11 (floating button and tray still work).",
+            )
+
+        with self._lock:
+            if binding.same_as(self._current):
+                return True, None
+            keysym = _keysym_for_key(binding.key)
+            keycode = self._dpy.keysym_to_keycode(keysym) if keysym else 0
+            if keycode == 0:
+                return False, Strings.t(
+                    f"无法映射按键 {binding.key}。",
+                    f"Could not map key {binding.key} to X11 keycode.",
+                )
+            mod_mask = _x11_mod_mask(binding.modifiers)
+
+            if not self._grab_combo(keycode, mod_mask):
+                return False, Strings.t(
+                    f"快捷键 {binding} 无法注册，可能已被其他程序占用。原快捷键保持不变。",
+                    f"Could not register {binding}; it may be in use by another app. Previous hotkey kept.",
+                )
+
+            saved = False
+            try:
+                saved = True if persist is None else bool(persist())
+            except Exception:
+                saved = False
+            if not saved:
+                self._ungrab_combo(keycode, mod_mask)
+                return False, Strings.t(
+                    "设置保存失败，原快捷键保持不变。请检查本地设置目录的写入权限。",
+                    "Could not save settings; previous hotkey kept. Check write permissions.",
+                )
+
+            old_grab = self._current_grab
+            self._current = binding
+            self._current_grab = (keycode, mod_mask)
+            if old_grab is not None and old_grab != (keycode, mod_mask):
+                self._ungrab_combo(old_grab[0], old_grab[1])
+            self._wake()
+            return True, None
+
+    def _event_loop(self) -> None:
+        while not self._disposed and self._dpy is not None:
+            try:
+                x_fd = self._dpy.fileno()
+                rlist, _, _ = select.select([x_fd, self._wake_r], [], [], 1.0)
+                if self._wake_r in rlist:
+                    try:
+                        os.read(self._wake_r, 64)
+                    except OSError:
+                        pass
+                if self._disposed:
+                    break
+                if x_fd in rlist:
+                    with self._lock:
+                        while self._dpy.pending_events():
+                            ev = self._dpy.next_event()
+                            if (
+                                ev.type == X.KeyPress
+                                and not self.suppressed
+                                and self._current_grab is not None
+                            ):
+                                expected_code, expected_mod = self._current_grab
+                                clean_state = ev.state & (X.ControlMask | X.Mod1Mask | X.ShiftMask)
+                                if ev.detail == expected_code and clean_state == expected_mod:
+                                    cb = self._callback
+                                    threading.Thread(target=cb, daemon=True).start()
+            except Exception as exc:
+                if self._log_fn and not self._disposed:
+                    self._log_fn(f"X11 hotkey loop error: {exc}")
+                time.sleep(0.2)
+
+    def dispose(self) -> None:
+        with self._lock:
+            if self._disposed:
+                return
+            self._disposed = True
+            grab = self._current_grab
+            self._current_grab = None
+            self._current = None
+            if grab is not None and self._dpy is not None:
+                self._ungrab_combo(grab[0], grab[1])
+        self._wake()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+        if self._dpy is not None:
+            try:
+                self._dpy.close()
+            except Exception:
+                pass
+            self._dpy = None
+        for fd in (self._wake_r, self._wake_w):
+            try:
+                os.close(fd)
+            except OSError:
+                pass

@@ -2,12 +2,17 @@
 /dist/
 /.tools/
 /analysis/
+linux/build/
+__pycache__/
+*.pyc
 *.log
 *.log.old
 diagnostics.txt
 overlay.ini
 battle-net-path.txt
 overwatch-path.txt
+launcher-cmd.txt
+hrl.lock
 log.config
 *.tmp
 *.user

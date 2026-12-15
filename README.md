@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md) · [Agent / LLM Guide (`AGENTS.md`)](AGENTS.md) · [`llms.txt`](llms.txt)
 
-Lightweight Windows quick-action utility for **Hearthstone** and **Overwatch**: one-click Battlegrounds disconnect, my-turn alerts, fast close/restart with Battle.net window cleanup, and Overwatch NEAC companion cleanup — packaged as a single portable `HRL.exe` with zero third-party runtime dependencies and no toast notifications.
+Lightweight **Windows & Linux** quick-action utility for **Hearthstone** (and Overwatch on Windows): one-click Battlegrounds disconnect, my-turn alerts, fast close/restart, and historical log cleanup — packaged as a single portable `HRL.exe` on Windows and a privilege-isolated Netlink `SOCK_DESTROY` + PyQt5/X11 tool under [`linux/`](linux/README.md) for Proton / Wine / Faugus / Steam / Lutris.
 
 [Download Latest Release](https://github.com/wlog0654/HRL/releases/latest) · [Report an Issue](https://github.com/wlog0654/HRL/issues) · [Architecture & Tests](docs/architecture.en.md) · [Changelog](CHANGELOG.md)
 
@@ -10,12 +10,12 @@ Lightweight Windows quick-action utility for **Hearthstone** and **Overwatch**: 
 
 | Property | Value |
 | --- | --- |
-| Platform | Windows 10 / 11 x64 |
-| Runtime | .NET Framework 4.8 (built-in on Windows, zero external NuGet/DLL dependencies) |
-| Build toolchain | System `csc.exe` (C# 5) via PowerShell — no Visual Studio or .NET SDK required |
-| UI Languages | English & Simplified Chinese (`zh` / `en`), auto-detected from Windows UI language, live-switchable in right-click menu |
-| Local data directory | `%LOCALAPPDATA%\HsReconnectLite\` (`overlay.ini`, `battle-net-path.txt`, `overwatch-path.txt`, `reconnect-lite.log`, `diagnostics.txt`) |
-| CLI flags | `--inspect` (read-only TCP/log diagnostics), `--smoke` (startup verification without disconnecting), `--idle-probe` (extended smoke window) |
+| Platform | Windows 10 / 11 x64 & Linux x86_64 (X11, Proton / Wine / Faugus / Steam / Lutris) |
+| Runtime | Windows: built-in .NET Framework 4.8 (zero NuGet/DLL deps) · Linux: system Python 3 + `PyQt5` + `python3-xlib` + tiny C Netlink helper (`gcc`) |
+| Build toolchain | Windows: system `csc.exe` (C# 5) via PowerShell · Linux: `make` (`gcc` + `unittest`) |
+| UI Languages | English & Simplified Chinese (`zh` / `en`), auto-detected from OS locale, live-switchable in right-click menu |
+| Local data directory | Windows: `%LOCALAPPDATA%\HsReconnectLite\` · Linux: `~/.local/share/HsReconnectLite/` |
+| CLI flags | Windows: `--inspect`, `--smoke`, `--idle-probe` · Linux: `--inspect`, `--smoke`, `--disconnect` |
 | Safety model | No DLL injection, no game memory reading, no firewall modification, no telemetry or network uploads |
 | License | MIT (independent third-party tool, not affiliated with Blizzard Entertainment) |
 
@@ -82,9 +82,28 @@ Requires Windows PowerShell and built-in .NET Framework 4.x (`csc.exe`). No Visu
 
 Outputs `build\HRL.exe`. Default tests never close real game connections or launch/terminate real games.
 
+## Linux (Proton / Wine / Faugus / Steam / Lutris)
+
+Linux support lives under [`linux/`](linux/README.md) ([简体中文说明](linux/README.zh-CN.md)) with full Hearthstone feature parity (targeted Netlink `SOCK_DESTROY` disconnect, `Power.log` + X11 `_NET_WM_PID` turn alerts, translucent non-activating floating button, tray menu, X11 global hotkeys, historical log cleanup, close/restart, and bilingual EN/ZH UI). Only the tiny ~200-line C helper (`hrl-sock-destroy`) gets `cap_net_admin=ep`; the desktop GUI runs completely unprivileged.
+
+```bash
+# Ubuntu / Debian dependencies
+sudo apt install gcc python3-pyqt5 python3-xlib
+
+# Build, test, install to ~/.local (safe even if repo is cloned on NTFS), and grant capability once
+cd linux
+make test
+make install
+sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy
+
+# Safe loopback self-test & launch
+~/.local/libexec/hrl-sock-destroy --self-test
+hrl-linux
+```
+
 ## Documentation
 
-- [简体中文 README](README.zh-CN.md)
+- [简体中文 README](README.zh-CN.md) · [Linux Guide (EN)](linux/README.md) · [Linux 使用指南 (中文)](linux/README.zh-CN.md)
 - [Architecture & Verification (English)](docs/architecture.en.md) · [实现与验证范围 (中文)](docs/architecture.md)
 - [AI Agent Engineering Guide (`AGENTS.md`)](AGENTS.md) · [`llms.txt`](llms.txt)
 - [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md)

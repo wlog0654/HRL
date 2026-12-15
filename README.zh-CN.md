@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文 · [Agent / LLM 指南 (`AGENTS.md`)](AGENTS.md) · [`llms.txt`](llms.txt)
 
-炉石传说与守望先锋（OW）的轻量快捷工具：炉石一键拔线、回合开始提醒、游戏开关与快速重启（自动收起战网）、OW 退出后清理 NEAC 残留。单个免安装 `HRL.exe`，无第三方运行时依赖，无系统弹窗通知，支持中英文界面即时切换。
+支持 **Windows 与 Linux** 的《炉石传说》（及 Windows 端守望先锋 OW）轻量快捷工具：炉石一键精准拔线、回合开始提醒、游戏开关与快速重启、历史日志自动清理。Windows 端为单个免安装 `HRL.exe`；Linux 端位于 [`linux/`](linux/README.zh-CN.md)，面向 Proton / Wine / Faugus / Steam / Lutris（X11 桌面），采用最小权限 Netlink `SOCK_DESTROY` 断线器与普通权限 PyQt5 界面。
 
 [下载最新版](https://github.com/wlog0654/HRL/releases/latest) · [反馈问题](https://github.com/wlog0654/HRL/issues) · [实现与测试](docs/architecture.md) · [更新记录](CHANGELOG.md)
 
@@ -10,12 +10,12 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| 运行平台 | Windows 10 / 11 x64 |
-| 运行环境 | 系统自带 .NET Framework 4.8，零外部 NuGet / DLL 依赖 |
-| 构建方式 | Windows PowerShell + 系统自带 `csc.exe`（C# 5），无需 Visual Studio 或 .NET SDK |
+| 运行平台 | Windows 10 / 11 x64 与 Linux x86_64（X11，Proton / Wine / Faugus / Steam / Lutris） |
+| 运行环境 | Windows：系统自带 .NET Framework 4.8（零外部依赖） · Linux：系统 Python 3 + `PyQt5` + `python3-xlib` + 极简 C 断线器（`gcc`） |
+| 构建方式 | Windows：PowerShell + 系统 `csc.exe`（C# 5） · Linux：`make`（`gcc` + `unittest`） |
 | 界面语言 | 简体中文 / English，首次按系统语言自动选择，右键菜单可随时即时切换 |
-| 本机数据目录 | `%LOCALAPPDATA%\HsReconnectLite\`（`overlay.ini`、`battle-net-path.txt`、`overwatch-path.txt`、`reconnect-lite.log`、`diagnostics.txt`） |
-| 命令行参数 | `--inspect`（只读连接诊断）、`--smoke`（启动自检，不拔线）、`--idle-probe`（延长自检） |
+| 本机数据目录 | Windows：`%LOCALAPPDATA%\HsReconnectLite\` · Linux：`~/.local/share/HsReconnectLite/` |
+| 命令行参数 | Windows：`--inspect`、`--smoke`、`--idle-probe` · Linux：`--inspect`、`--smoke`、`--disconnect` |
 | 安全边界 | 不注入 DLL、不读游戏内存、不改防火墙、不上传任何遥测或日志 |
 | 许可协议 | MIT（独立第三方工具，与 Blizzard Entertainment 无隶属关系） |
 
@@ -82,9 +82,28 @@ HRL **不会做**以下事情：
 
 构建产物输出至 `build\HRL.exe`。默认测试不关闭真实游戏连接，也不会启动或关闭真实游戏。
 
+## Linux 版（Proton / Wine / Faugus / Steam / Lutris）
+
+Linux 版位于 [`linux/`](linux/README.zh-CN.md)（[English](linux/README.md)），完整复刻炉石核心体验（Netlink `SOCK_DESTROY` 精准断单条对局 TCP、`Power.log` + X11 `_NET_WM_PID` 回合提醒、半透明不抢焦点悬浮按钮、托盘右键菜单、X11 全局热键、历史日志定量清理、强关/重启炉石与中英双语切换）。仅给约 200 行 C 断线器 `hrl-sock-destroy` 赋 `cap_net_admin=ep`，GUI 主进程全程普通权限运行。
+
+```bash
+# Ubuntu / Debian 依赖
+sudo apt install gcc python3-pyqt5 python3-xlib
+
+# 编译、跑单测、安装到 ~/.local（即使仓库在双系统 NTFS 盘也可正常 setcap）并一次性授权
+cd linux
+make test
+make install
+sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy
+
+# 安全回环自测与启动（也可直接从应用程序菜单搜索 "HRL" 启动）
+~/.local/libexec/hrl-sock-destroy --self-test
+hrl-linux
+```
+
 ## 文档导航
 
-- [English README](README.md)
+- [English README](README.md) · [Linux 使用指南 (中文)](linux/README.zh-CN.md) · [Linux Guide (EN)](linux/README.md)
 - [实现与验证范围 (中文)](docs/architecture.md) · [Architecture & Verification (English)](docs/architecture.en.md)
 - [AI Agent 仓库指南 (`AGENTS.md`)](AGENTS.md) · [`llms.txt`](llms.txt)
 - [参与贡献](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [更新记录](CHANGELOG.md)

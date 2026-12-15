@@ -1,4 +1,4 @@
-name: Windows build
+name: Build and Test
 on:
   push:
   pull_request:
@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   build:
+    name: Windows build
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -20,3 +21,13 @@ jobs:
             dist/HRL-*.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
+
+  linux-test:
+    name: Linux build and unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build C helper and run unit tests
+        run: |
+          cd linux
+          make test

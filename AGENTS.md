@@ -4,7 +4,9 @@ Instructions and engineering reference for AI coding agents and automated review
 
 ## 1. Project Snapshot
 
-- **What it is**: Single-file portable Windows x64 utility (`HRL.exe`) for Hearthstone (one-click match TCP disconnect, my-turn taskbar flash / force-focus alerts, close/restart + Battle.net dismissal, historical log retention) and Overwatch (close/restart + same-directory NEAC cleanup).
+- **What it is**: Cross-platform utility for Hearthstone (one-click match TCP disconnect, my-turn taskbar flash / force-focus alerts, close/restart, historical log retention) and Overwatch on Windows (close/restart + same-directory NEAC cleanup).
+  - **Windows** (`src/`): Single-file portable Windows x64 `HRL.exe` built on .NET Framework 4.8 (zero external NuGet/DLLs).
+  - **Linux** (`linux/`): Privilege-isolated Linux x86_64 port for Proton / Wine / Faugus / Steam / Lutris on X11 — a ~200-line C Netlink `SOCK_DESTROY` helper (`linux/native/hrl_sock_destroy.c`, `cap_net_admin=ep`) paired with an unprivileged Python 3 + PyQt5 + `python3-xlib` desktop UI.
 - **Runtime**: .NET Framework 4.8 (built-in on Windows 10/11). **Zero external NuGet packages or third-party DLLs.** Only `System.Windows.Forms.dll` and `System.Drawing.dll` are referenced.
 - **UI**: Topmost translucent floating button (`FloatingButton`) + system tray icon (`NotifyIcon`) sharing a single `ContextMenuStrip` rendered via Windows native popup menu (`NativeContextMenu`). Bilingual UI (`zh` / `en`) via `Strings.cs`.
 - **Local user data**: `%LOCALAPPDATA%\HsReconnectLite\` (`overlay.ini`, `battle-net-path.txt`, `overwatch-path.txt`, `reconnect-lite.log`, `diagnostics.txt`).
@@ -98,4 +100,11 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 - **Keep floating button & tray menus unified**: Both share `TrayContext.menu` via `NativeContextMenu.Show`. Any new menu item automatically appears on both right-click menus and must be refreshed in `RefreshLocalizedText()`.
 - **Cross-locale tests**: CI runs on `en-US` while many contributors run on `zh-CN`. Never assert a hardcoded single-language string without setting `Strings.Current` (and restoring it in `finally`) or asserting via `Strings.T(...)`.
 - **Atomic config persistence**: New `overlay.ini` fields must have safe defaults when absent or corrupted and preserve backward compatibility with existing configs.
-- **Version bumps**: Update `AssemblyVersion` & `AssemblyFileVersion` in `src/AssemblyInfo.cs`, document changes in `CHANGELOG.md`, and keep `README.md` / `README.zh-CN.md` and `docs/architecture*.md` in sync.
+- **Version bumps**: Update `AssemblyVersion` & `AssemblyFileVersion` in `src/AssemblyInfo.cs` and `__version__` in `linux/hrl_linux/__init__.py`, document changes in `CHANGELOG.md`, and keep `README.md`, `README.zh-CN.md`, `linux/README*.md`, `llms.txt`, and `docs/architecture*.md` in sync.
+
+## 7. Linux Subproject (`linux/`)
+
+- **Build & Test**: `cd linux && make test` compiles `build/hrl-sock-destroy` (`gcc -O2 -Wall -Wextra -Werror`) and runs 17 offline unit tests (including live self-owned loopback `/proc/net/tcp` enumeration; never touches Hearthstone).
+- **Install & Capability Boundary**: `cd linux && make install` installs the helper to `~/.local/libexec/hrl-sock-destroy` (a native Linux filesystem, required when the repo lives on NTFS), `~/.local/bin/hrl-linux`, and `~/.local/share/applications/hrl-linux.desktop`. Only `hrl-sock-destroy` receives `sudo setcap cap_net_admin=ep`; the PyQt5 GUI must stay unprivileged.
+- **Helper Defense-in-Depth**: `hrl-sock-destroy` must always re-verify caller UID ownership, `/proc/<pid>/comm == Hearthstone.exe` (except `--self-test`), `/proc/net/tcp` `ESTABLISHED` state, and `/proc/<pid>/fd` socket inode ownership before sending Netlink `SOCK_DESTROY`.
+- **Windows Packaging Isolation**: `package.ps1` uses an explicit allowlist, so `linux/` never leaks into Windows release ZIPs. GitHub Actions (`.github/workflows/build.yml`) runs both `windows-latest` and `ubuntu-24.04` (`cd linux && make test`).

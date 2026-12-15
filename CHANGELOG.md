@@ -1,5 +1,11 @@
 # Changelog / 更新记录
 
+## 1.8.0 — 2026-12-16
+
+- **Linux Support (`linux/`)** / **新增 Linux 版支持**：为在 Linux（Proton / Wine / Faugus Launcher / Steam / Lutris，X11 桌面）下游玩《炉石传说》的用户新增原生移植版，完整覆盖一键精准拔线、`Power.log` 回合开始提醒（任务栏闪烁与强制切回）、历史日志定量清理、炉石关闭/重启、只读诊断（`--inspect`）与中英双语界面。
+- **Privilege-Isolated Netlink Disconnect** / **最小权限 Netlink 断线器**：新增约 200 行纯 C 组件 `linux/native/hrl_sock_destroy.c`，通过内核 `NETLINK_SOCK_DIAG`（`SOCK_DESTROY`）仅销毁唯一确认的 `Hearthstone.exe` 对局 IPv4 TCP 连接（二次校验同 UID、进程名与 inode），不碰防火墙、不读内存、主 GUI 全程普通权限运行。
+- **Linux Tests, Packaging & CI** / **Linux 测试、安装与 CI**：新增 17 项 Linux 离线单元测试与本地回环自测（`--self-test`）、`linux/Makefile`（支持 `make install` 安装到 `~/.local` 以兼容双系统 NTFS 仓库）、中英文 Linux 文档及 Ubuntu 24.04 GitHub Actions CI 任务。
+
 ## 1.7.0 — 2026-12-15
 
 - **Bilingual UI (EN / 简体中文)** / **软件中英文支持**：新增零依赖本地化模块 `Strings.cs`，首次运行按 Windows 显示语言自动选择中英文；在悬浮按钮和托盘共享右键菜单中新增 `Language / 语言` 一键即时切换，并将偏好保存至 `overlay.ini`（`lang=zh|en`）。

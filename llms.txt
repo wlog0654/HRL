@@ -1,30 +1,38 @@
 # HRL (Hearthstone Reconnect Lite)
 
-> Single-EXE portable Windows x64 utility for Hearthstone (one-click match TCP disconnect, my-turn taskbar flash & force-focus alerts, close/restart with Battle.net window dismissal, historical log cleanup) and Overwatch (close/restart + same-directory NEAC cleanup). Built with system .NET Framework 4.x `csc.exe` (C# 5), zero third-party runtime dependencies, bilingual English / Simplified Chinese UI.
+> Cross-platform (Windows & Linux) lightweight quick-action utility for Hearthstone (one-click match TCP disconnect, my-turn taskbar flash & force-focus alerts, close/restart, historical log cleanup) and Overwatch on Windows (close/restart + same-directory NEAC cleanup). Windows builds a single portable `HRL.exe` via system .NET Framework 4.x `csc.exe` (C# 5); Linux under `linux/` uses a tiny `CAP_NET_ADMIN`-isolated C Netlink `SOCK_DESTROY` helper + unprivileged PyQt5/X11 desktop UI. Bilingual English / Simplified Chinese UI.
 
 - Repository: https://github.com/wlog0654/HRL
-- Platform: Windows 10 / 11 x64, .NET Framework 4.8
-- Build command: `.\build.ps1` (full, 15 test suites) or `.\build.ps1 -SkipDesktopTests` (CI/headless, 10 test suites)
-- Package command: `.\package.ps1` (outputs `dist\HRL-<ver>-win-x64.zip` + `dist\SHA256SUMS.txt`)
-- CLI flags: `--inspect` (read-only diagnostics), `--smoke` (startup verification), `--idle-probe` (7 s idle check)
-- Local config/logs: `%LOCALAPPDATA%\HsReconnectLite\` (`overlay.ini`, `battle-net-path.txt`, `overwatch-path.txt`, `reconnect-lite.log`, `diagnostics.txt`)
-- Safety boundaries: No DLL injection, no game memory reading, no Windows Firewall changes, no telemetry/uploads, no automatic editing of Hearthstone `log.config` / `client.config`, no background network polling.
+- Windows platform: Windows 10 / 11 x64, .NET Framework 4.8
+  - Build & test: `.\build.ps1` (15 suites) or `.\build.ps1 -SkipDesktopTests` (10 headless suites)
+  - Package: `.\package.ps1` (outputs `dist\HRL-<ver>-win-x64.zip` + `dist\SHA256SUMS.txt`)
+  - CLI flags: `--inspect`, `--smoke`, `--idle-probe`
+  - Local data: `%LOCALAPPDATA%\HsReconnectLite\`
+- Linux platform: Linux x86_64 (X11, kernel `CONFIG_INET_DIAG_DESTROY=y`, Proton / Wine / Faugus / Steam / Lutris)
+  - Deps (Ubuntu/Debian): `gcc`, `python3-pyqt5`, `python3-xlib`
+  - Build & test: `cd linux && make test` (compiles `build/hrl-sock-destroy` and runs 17 unit tests)
+  - Install & one-time cap: `cd linux && make install && sudo setcap cap_net_admin=ep ~/.local/libexec/hrl-sock-destroy`
+  - Uninstall: `cd linux && make uninstall`
+  - Safe helper loopback self-test: `~/.local/libexec/hrl-sock-destroy --self-test` (exit `0` ok, `2` missing `CAP_NET_ADMIN`, `3` socket not established/not owned)
+  - CLI flags: `--inspect` (read-only diagnostics), `--smoke` (brief GUI startup check), `--disconnect` (one-shot CLI trigger)
+  - Env vars: `HRL_SOCK_HELPER` (optional override path for `hrl-sock-destroy`), `XDG_DATA_HOME`
+  - Local data: `~/.local/share/HsReconnectLite/` (`overlay.ini`, `launcher-cmd.txt`, `reconnect-lite.log`, `diagnostics.txt`, `hrl.lock`)
+- Safety boundaries (both platforms): No DLL injection, no game memory reading, no firewall modification, no telemetry/uploads, no automatic editing of Hearthstone `log.config` / `client.config`, no background network polling.
 
 ## Core Documentation
 
-- [README (English)](README.md): User overview, quick facts, features, usage, path setup, behavior & non-goals, build commands.
-- [README (简体中文)](README.zh-CN.md): Full Simplified Chinese user guide.
-- [AI Agent Guide (`AGENTS.md`)](AGENTS.md): Complete repo map, C# 5 compiler rules, build/test workflow, safety invariants, and localization conventions for AI agents.
-- [Architecture & Verification (English)](docs/architecture.en.md): Detailed design of TCP disconnect, hotkey capture, Battle.net dismissal, OW/NEAC cleanup, turn alerts, log retention, and all 15 test suites.
-- [Architecture & Verification (简体中文)](docs/architecture.md): Simplified Chinese technical architecture reference.
-- [Changelog](CHANGELOG.md): Release history from v1.2.0 through v1.7.0.
-- [Contributing](CONTRIBUTING.md): Contribution rules and PR checklist (EN / ZH).
-- [Security Policy](SECURITY.md): Privilege model and vulnerability reporting (EN / ZH).
+- [README (English)](README.md) · [README (简体中文)](README.zh-CN.md): User overview, Windows & Linux quickstart, features, safety boundaries.
+- [Linux Guide (English)](linux/README.md) · [Linux 使用指南 (简体中文)](linux/README.zh-CN.md): Linux dependencies, `make install`, `CAP_NET_ADMIN` setup, and Hearthstone logging setup under Proton.
+- [AI Agent Guide (`AGENTS.md`)](AGENTS.md): Complete repo map (Windows + Linux), C# 5 compiler rules, build/test workflow, privilege & safety invariants, and localization conventions.
+- [Architecture & Verification (English)](docs/architecture.en.md) · [实现与验证范围 (简体中文)](docs/architecture.md): Detailed design and test coverage reference.
+- [Changelog](CHANGELOG.md): Release history from v1.2.0 through v1.8.0.
+- [Contributing](CONTRIBUTING.md) · [Security Policy](SECURITY.md): Contribution checklist, privilege model, and vulnerability reporting (EN / ZH).
 
 ## Key Source Entry Points
 
-- [src/Program.cs](src/Program.cs): Entry point, single-instance guard, UAC elevation, CLI modes, `TrayContext`, menu wiring, background task coordination.
-- [src/Strings.cs](src/Strings.cs): Bilingual EN/ZH localization (`UiLanguage`, `Strings.T`, system locale auto-detection).
+### Windows (`src/`)
+- [src/Program.cs](src/Program.cs): Entry point, single-instance guard, UAC elevation, CLI modes, `TrayContext`, menu wiring.
+- [src/Strings.cs](src/Strings.cs): Bilingual EN/ZH localization (`UiLanguage`, `Strings.T`).
 - [src/ConnectionSelector.cs](src/ConnectionSelector.cs): Pure match-connection selection logic and port-1119 `GotoGameServe()` verification.
 - [src/NativeTcp.cs](src/NativeTcp.cs): IPv4 TCP enumeration (`GetExtendedTcpTable`) and targeted `SetTcpEntry(DELETE_TCB)`.
 - [src/TurnReminder.cs](src/TurnReminder.cs): Read-only `Power.log` incremental tailer, Battlegrounds/Constructed turn state machine, `FlashWindowEx` & force-focus alerts.
@@ -33,11 +41,22 @@
 - [src/LogRetention.cs](src/LogRetention.cs): Bounded historical Hearthstone log pruning with active-session and reparse-point safety.
 - [src/OverlayInteraction.cs](src/OverlayInteraction.cs): Drag thresholds, multi-monitor clamping, and atomic `overlay.ini` persistence.
 - [src/FloatingButton.cs](src/FloatingButton.cs): Per-pixel alpha topmost non-activating overlay button with DPI adaptation.
-- [src/Hotkey.cs](src/Hotkey.cs): Global hotkey validation and conflict-safe dual-ID registration.
-- [src/HotkeyCapture.cs](src/HotkeyCapture.cs): Temporary foreground-only low-level keyboard hook for hotkey recording.
+- [src/Hotkey.cs](src/Hotkey.cs) & [src/HotkeyCapture.cs](src/HotkeyCapture.cs): Global hotkey validation, dual-ID registration, and temporary foreground keyboard hook.
+
+### Linux (`linux/`)
+- [linux/native/hrl_sock_destroy.c](linux/native/hrl_sock_destroy.c): Minimal C Netlink `NETLINK_SOCK_DIAG` (`SOCK_DESTROY`) helper with UID/comm/inode re-verification and `--self-test`.
+- [linux/hrl_linux/main.py](linux/hrl_linux/main.py): CLI entrypoint (`--inspect`, `--smoke`, `--disconnect`) and single-instance `flock` guard.
+- [linux/hrl_linux/connection_selector.py](linux/hrl_linux/connection_selector.py): Pure match-connection selector and bounded 256 KiB `GotoGameServe()` log hint reader.
+- [linux/hrl_linux/proc_tcp.py](linux/hrl_linux/proc_tcp.py): `/proc/<pid>` Hearthstone discovery, install-dir resolution via `/proc/<pid>/cwd`, `/proc/net/tcp` enumeration, and `hrl-sock-destroy` invocation.
+- [linux/hrl_linux/turn_reminder.py](linux/hrl_linux/turn_reminder.py): `Power.log` Battlegrounds/Constructed turn state machine, newline-aligned UTF-8 tailer, and background monitor.
+- [linux/hrl_linux/x11_desktop.py](linux/hrl_linux/x11_desktop.py): X11 global hotkeys (`XGrabKey` with rollback) and EWMH `_NET_WM_PID` window flash/focus alerter.
+- [linux/hrl_linux/log_retention.py](linux/hrl_linux/log_retention.py): Symlink-safe historical Hearthstone log pruning (256 MiB → 192 MiB).
+- [linux/hrl_linux/game_actions.py](linux/hrl_linux/game_actions.py): Match disconnect, `--inspect` diagnostics, verified `Hearthstone.exe` termination, and launcher restart.
+- [linux/hrl_linux/ui.py](linux/hrl_linux/ui.py): PyQt5 non-activating translucent floating pill button, shared tray menu, and hotkey capture dialog.
+- [linux/hrl_linux/config_store.py](linux/hrl_linux/config_store.py) & [linux/hrl_linux/strings.py](linux/hrl_linux/strings.py): Atomic `overlay.ini`, rotating log, and bilingual EN/ZH strings.
 
 ## Build & CI
 
-- [build.ps1](build.ps1): Compiles `HRL.exe` and compiles/runs all 15 test suites via system `csc.exe` (C# 5).
-- [package.ps1](package.ps1): Explicit-allowlist release packager generating ZIP + `SHA256SUMS.txt`.
-- [.github/workflows/build.yml](.github/workflows/build.yml): Windows CI running `.\package.ps1 -SkipDesktopTests` on `windows-latest` (`en-US`).
+- [build.ps1](build.ps1) & [package.ps1](package.ps1): Windows build, test, and explicit-allowlist ZIP packager.
+- [linux/Makefile](linux/Makefile): Linux `all`, `test`, `install`, `uninstall`, `clean`.
+- [.github/workflows/build.yml](.github/workflows/build.yml): Dual CI running Windows `.\package.ps1 -SkipDesktopTests` (`windows-latest`) and Linux `cd linux && make test` (`ubuntu-24.04`).

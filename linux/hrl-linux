@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+
+# Prefer system Python (which typically carries distro PyQt5 / python3-xlib bindings)
+if [ -x /usr/bin/python3 ] && /usr/bin/python3 -c "import PyQt5" 2>/dev/null; then
+	exec /usr/bin/python3 -m hrl_linux.main "$@"
+fi
+exec python3 -m hrl_linux.main "$@"
