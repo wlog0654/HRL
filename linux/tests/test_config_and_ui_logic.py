@@ -12,6 +12,7 @@ from hrl_linux.config_store import (
     OverlayPlacement,
     OverlayPreferences,
     Rect,
+    RelativeOverlayPlacement,
     RotatingLogger,
     SingleInstanceLock,
 )
@@ -59,12 +60,60 @@ class ConfigAndUiLogicTests(unittest.TestCase):
         self.assertEqual(OverlayPlacement.clamp((-50, 500), (76, 40), monitors), (0, 500))
         self.assertEqual(OverlayPlacement.clamp((3900, 1200), (76, 40), monitors), (3764, 1040))
 
+    def test_relative_placement_and_attached_visibility(self):
+        game = Rect(200, 100, 1480, 820)  # 1280x720
+        btn = (76, 40)
+        pos = RelativeOverlayPlacement.to_screen(game, btn, 0.5, 0.25)
+        self.assertEqual(pos, (200 + 602, 100 + 170))
+        rx, ry, clamped = RelativeOverlayPlacement.from_screen(pos, game, btn)
+        self.assertEqual(clamped, pos)
+        self.assertAlmostEqual(rx, 0.5, places=2)
+        self.assertAlmostEqual(ry, 0.25, places=2)
+
+        # Follow moved & resized game window
+        moved = Rect(2600, 80, 4200, 980)  # 1600x900 on 2nd monitor
+        followed = RelativeOverlayPlacement.to_screen(moved, btn, rx, ry)
+        self.assertGreaterEqual(followed[0], moved.left)
+        self.assertLessEqual(followed[0] + btn[0], moved.right)
+        self.assertAlmostEqual(followed[0] - moved.left, (1600 - 76) * 0.5, delta=2)
+
+        # Drag outside clamps cleanly to game window bounds
+        rx2, ry2, clamped2 = RelativeOverlayPlacement.from_screen((9999, -500), game, btn)
+        self.assertEqual(clamped2, (game.right - btn[0], game.top))
+        self.assertEqual((rx2, ry2), (1.0, 0.0))
+
+        # Visibility matrix
+        self.assertFalse(RelativeOverlayPlacement.should_show(True, True, False, False))
+        self.assertFalse(RelativeOverlayPlacement.should_show(True, True, True, False))
+        self.assertTrue(RelativeOverlayPlacement.should_show(True, True, True, True))
+        self.assertTrue(RelativeOverlayPlacement.should_show(True, False, False, False))
+        self.assertFalse(RelativeOverlayPlacement.should_show(False, True, True, True))
+
+        # Qt5 X11 HiDPI multi-monitor coordinate mapping (200% DPR on both monitors)
+        qt_screens = [
+            (Rect(2560, 0, 2560 + 1280, 720), 2.0),  # right monitor (physical 2560..5120 x 0..1440)
+            (Rect(0, 0, 1280, 800), 2.0),            # left monitor (physical 0..2560 x 0..1600)
+        ]
+        hs_phys = Rect(2770, 112, 2770 + 1928, 112 + 1314)
+        hs_qt = RelativeOverlayPlacement.physical_rect_to_qt(hs_phys, qt_screens)
+        self.assertEqual(hs_qt, Rect(2665, 56, 3629, 713))
+        btn_qt = RelativeOverlayPlacement.to_screen(hs_qt, btn, 0.96, 0.50)
+        self.assertGreaterEqual(btn_qt[0], hs_qt.left)
+        self.assertLessEqual(btn_qt[0] + btn[0], hs_qt.right)
+
     def test_preferences_atomic_roundtrip_and_corruption_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "overlay.ini"
+            defaults = OverlayPreferences.load(cfg)
+            self.assertTrue(defaults.enabled)
+            self.assertTrue(defaults.attach_to_game)
+
             prefs = OverlayPreferences(
                 enabled=False,
+                attach_to_game=False,
                 position=(120, 340),
+                rel_x=0.25,
+                rel_y=0.75,
                 hotkey=HotkeyBinding("K", MOD_CTRL | MOD_ALT),
                 flash_on_turn=True,
                 focus_on_turn=True,
@@ -73,16 +122,24 @@ class ConfigAndUiLogicTests(unittest.TestCase):
             self.assertTrue(prefs.save(cfg))
             loaded = OverlayPreferences.load(cfg)
             self.assertFalse(loaded.enabled)
+            self.assertFalse(loaded.attach_to_game)
             self.assertEqual(loaded.position, (120, 340))
+            self.assertAlmostEqual(loaded.rel_x, 0.25, places=3)
+            self.assertAlmostEqual(loaded.rel_y, 0.75, places=3)
             self.assertEqual(loaded.hotkey, HotkeyBinding("K", MOD_CTRL | MOD_ALT))
             self.assertTrue(loaded.flash_on_turn)
             self.assertTrue(loaded.focus_on_turn)
             self.assertEqual(loaded.language, UiLanguage.EN)
 
             # Corrupt file falls back cleanly
-            cfg.write_text("enabled=bogus\nhotkeyKey=F12\nmodifiers=0\n", encoding="utf-8")
+            cfg.write_text(
+                "enabled=bogus\nattachToGame=bad\nrelX=NaN\nrelY=inf\nhotkeyKey=F12\nmodifiers=0\n",
+                encoding="utf-8",
+            )
             corrupted = OverlayPreferences.load(cfg)
             self.assertTrue(corrupted.enabled)
+            self.assertTrue(corrupted.attach_to_game)
+            self.assertAlmostEqual(corrupted.rel_x, RelativeOverlayPlacement.DEFAULT_REL_X, places=3)
             self.assertEqual(corrupted.hotkey, DEFAULT_HOTKEY)
 
     def test_single_instance_lock_and_rotating_logger(self):

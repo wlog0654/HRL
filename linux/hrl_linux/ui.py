@@ -19,6 +19,7 @@ from .config_store import (
     OverlayPlacement,
     OverlayPreferences,
     Rect,
+    RelativeOverlayPlacement,
     RotatingLogger,
     data_dir,
 )
@@ -35,7 +36,12 @@ from .log_retention import LogRetention
 from .proc_tcp import find_hearthstone_processes
 from .strings import Strings, UiLanguage
 from .turn_reminder import TurnReminderMonitor
-from .x11_desktop import X11HotkeyManager, X11WindowAlerter
+from .x11_desktop import (
+    GameWindowSnapshot,
+    X11GameWindowTracker,
+    X11HotkeyManager,
+    X11WindowAlerter,
+)
 
 COLOR_BG = QtGui.QColor(24, 32, 36)
 COLOR_FG = QtGui.QColor(238, 244, 242)
@@ -125,6 +131,7 @@ class FloatingButton(QtWidgets.QWidget):
         self._on_moved = on_moved
         self._menu = menu
         self._gesture = DragGesture()
+        self.clamp_position: Optional[Callable[[Tuple[int, int]], Tuple[int, int]]] = None
         self._label = Strings.default_button_label()
         self._accent = COLOR_IDLE
         self._busy = False
@@ -162,7 +169,17 @@ class FloatingButton(QtWidgets.QWidget):
             rects.append(Rect(g.left(), g.top(), g.right() + 1, g.bottom() + 1))
         return rects
 
+    @property
+    def is_dragging(self) -> bool:
+        return self._gesture.active and self._gesture.dragging
+
+    def move_programmatically(self, pos: Tuple[int, int]) -> None:
+        if self.x() != pos[0] or self.y() != pos[1]:
+            self.move(pos[0], pos[1])
+
     def _clamp(self, pos: Tuple[int, int]) -> Tuple[int, int]:
+        if self.clamp_position is not None:
+            return self.clamp_position(pos)
         return OverlayPlacement.clamp(pos, (self.width(), self.height()), self._screen_rects())
 
     def _reset_idle(self) -> None:
@@ -357,6 +374,7 @@ class HrlController(QtCore.QObject):
 
     _action_finished = QtCore.pyqtSignal(object)  # ActionOutcome
     _hotkey_triggered = QtCore.pyqtSignal()
+    _game_window_changed = QtCore.pyqtSignal(object)  # GameWindowSnapshot
 
     def __init__(self, app: QtWidgets.QApplication, smoke: bool = False) -> None:
         super().__init__()
@@ -376,11 +394,17 @@ class HrlController(QtCore.QObject):
         self._last_action_mono = 0.0
         self._stop_event = threading.Event()
         self._retention_timer: Optional[QtCore.QTimer] = None
+        self._last_game_snapshot = GameWindowSnapshot()
+        self._menu_open = False
+        self._dialog_open = False
 
         self._action_finished.connect(self._on_action_finished)
         self._hotkey_triggered.connect(self.trigger_disconnect)
+        self._game_window_changed.connect(self._on_game_window_changed)
 
         self._menu = QtWidgets.QMenu()
+        self._menu.aboutToShow.connect(self._on_menu_about_to_show)
+        self._menu.aboutToHide.connect(self._on_menu_about_to_hide)
         self._build_menu()
 
         self._floating = FloatingButton(
@@ -389,11 +413,23 @@ class HrlController(QtCore.QObject):
             menu=self._menu,
             saved_position=self._prefs.position,
         )
+        self._floating.clamp_position = self._clamp_floating_position
 
         self._tray = QtWidgets.QSystemTrayIcon(_build_app_icon(), self._app)
         self._tray.setContextMenu(self._menu)
         self._tray.activated.connect(self._on_tray_activated)
         self._tray.show()
+
+        self._window_tracker: Optional[X11GameWindowTracker] = (
+            None
+            if self._smoke
+            else X11GameWindowTracker(
+                on_changed=lambda snap: self._game_window_changed.emit(snap),
+                log_fn=self._logger.write,
+            )
+        )
+        if self._window_tracker is not None:
+            self._window_tracker.set_enabled(self._prefs.attach_to_game)
 
         self._hotkeys = X11HotkeyManager(
             callback=lambda: self._hotkey_triggered.emit(),
@@ -413,8 +449,7 @@ class HrlController(QtCore.QObject):
         )
 
         self.refresh_localized_text()
-        if self._prefs.enabled:
-            self._floating.show()
+        self._apply_overlay_presentation()
 
         if not self._smoke:
             self._start_log_retention_schedule()
@@ -431,6 +466,11 @@ class HrlController(QtCore.QObject):
         self._act_show_btn.setCheckable(True)
         self._act_show_btn.setChecked(self._prefs.enabled)
         self._act_show_btn.triggered.connect(self._toggle_floating_button)
+
+        self._act_attach = self._menu.addAction("")
+        self._act_attach.setCheckable(True)
+        self._act_attach.setChecked(self._prefs.attach_to_game)
+        self._act_attach.triggered.connect(self._toggle_attach_to_game)
 
         self._act_hotkey = self._menu.addAction("")
         self._act_hotkey.triggered.connect(self._open_hotkey_dialog)
@@ -483,6 +523,9 @@ class HrlController(QtCore.QObject):
             Strings.t(f"断开对局连接 ({hk})", f"Disconnect Match ({hk})")
         )
         self._act_show_btn.setText(Strings.t("显示悬浮按钮", "Show Floating Button"))
+        self._act_attach.setText(
+            Strings.t("吸附到炉石窗口", "Attach to Hearthstone Window")
+        )
         self._act_hotkey.setText(Strings.t("设置快捷键...", "Set Hotkey..."))
         self._act_flash.setText(
             Strings.t("到我回合：任务栏闪烁", "My Turn: Flash Taskbar")
@@ -515,17 +558,120 @@ class HrlController(QtCore.QObject):
         if reason == QtWidgets.QSystemTrayIcon.DoubleClick:
             self.trigger_disconnect()
 
+    def _scaled_game_bounds(self) -> Optional[Rect]:
+        snap = self._last_game_snapshot
+        if not (snap.found and snap.visible and snap.client_bounds is not None):
+            return None
+        qt_screens: List[Tuple[Rect, float]] = []
+        for scr in QtGui.QGuiApplication.screens():
+            g = scr.geometry()
+            dpr = float(scr.devicePixelRatio())
+            qt_screens.append(
+                (Rect(g.left(), g.top(), g.right() + 1, g.bottom() + 1), dpr if dpr > 0.0 else 1.0)
+            )
+        return RelativeOverlayPlacement.physical_rect_to_qt(snap.client_bounds, qt_screens)
+
+    def _clamp_floating_position(self, desired: Tuple[int, int]) -> Tuple[int, int]:
+        if self._window_tracker is not None and self._prefs.attach_to_game:
+            bounds = self._scaled_game_bounds()
+            if bounds is not None:
+                _, _, clamped = RelativeOverlayPlacement.from_screen(
+                    desired, bounds, (self._floating.width(), self._floating.height())
+                )
+                return clamped
+        return OverlayPlacement.clamp(
+            desired,
+            (self._floating.width(), self._floating.height()),
+            self._floating._screen_rects(),
+        )
+
+    def _on_menu_about_to_show(self) -> None:
+        self._menu_open = True
+
+    def _on_menu_about_to_hide(self) -> None:
+        self._menu_open = False
+        if self._window_tracker is not None:
+            self._window_tracker.request_refresh()
+        QtCore.QTimer.singleShot(80, self._apply_overlay_presentation)
+
+    def _on_game_window_changed(self, snapshot: GameWindowSnapshot) -> None:
+        self._last_game_snapshot = snapshot
+        self._apply_overlay_presentation()
+
+    def _apply_overlay_presentation(self) -> None:
+        if not self._prefs.enabled:
+            if self._floating.isVisible():
+                self._floating.hide()
+            return
+
+        if self._window_tracker is None or not self._prefs.attach_to_game:
+            if not self._floating.is_dragging:
+                desired = self._prefs.position or (self._floating.x(), self._floating.y())
+                clamped = OverlayPlacement.clamp(
+                    desired,
+                    (self._floating.width(), self._floating.height()),
+                    self._floating._screen_rects(),
+                )
+                self._floating.move_programmatically(clamped)
+            if not self._floating.isVisible():
+                self._floating.show()
+            return
+
+        bounds = self._scaled_game_bounds()
+        own_ui = self._menu_open or self._dialog_open or self._floating.is_dragging
+        focus_allowed = self._last_game_snapshot.game_focused or (
+            self._floating.isVisible()
+            and (self._last_game_snapshot.own_process_focused or own_ui)
+        )
+        should_show = RelativeOverlayPlacement.should_show(
+            self._prefs.enabled,
+            self._prefs.attach_to_game,
+            bounds is not None,
+            focus_allowed,
+        )
+        if should_show and bounds is not None:
+            if not self._floating.is_dragging:
+                pos = RelativeOverlayPlacement.to_screen(
+                    bounds,
+                    (self._floating.width(), self._floating.height()),
+                    self._prefs.rel_x,
+                    self._prefs.rel_y,
+                )
+                self._floating.move_programmatically(pos)
+            if not self._floating.isVisible():
+                self._floating.show()
+        else:
+            if self._floating.isVisible():
+                self._floating.hide()
+
     def _on_button_moved(self, pos: Tuple[int, int]) -> None:
+        if self._window_tracker is not None and self._prefs.attach_to_game:
+            bounds = self._scaled_game_bounds()
+            if bounds is not None:
+                rx, ry, clamped = RelativeOverlayPlacement.from_screen(
+                    pos, bounds, (self._floating.width(), self._floating.height())
+                )
+                self._prefs.rel_x = rx
+                self._prefs.rel_y = ry
+                self._floating.move_programmatically(clamped)
+                self._prefs.save(self._prefs_path)
+                return
         self._prefs.position = pos
         self._prefs.save(self._prefs_path)
 
     def _toggle_floating_button(self, checked: bool) -> None:
         self._prefs.enabled = bool(checked)
         self._prefs.save(self._prefs_path)
-        if checked:
-            self._floating.show()
-        else:
-            self._floating.hide()
+        self._apply_overlay_presentation()
+
+    def _toggle_attach_to_game(self, checked: bool) -> None:
+        self._prefs.attach_to_game = bool(checked)
+        self._prefs.save(self._prefs_path)
+        if self._window_tracker is not None:
+            self._window_tracker.set_enabled(self._prefs.attach_to_game)
+        if not self._prefs.attach_to_game:
+            self._last_game_snapshot = GameWindowSnapshot()
+        self._apply_overlay_presentation()
 
     def _toggle_flash_on_turn(self, checked: bool) -> None:
         self._prefs.flash_on_turn = bool(checked)
@@ -549,6 +695,7 @@ class HrlController(QtCore.QObject):
 
     def _open_hotkey_dialog(self) -> None:
         self._hotkeys.suppressed = True
+        self._dialog_open = True
         try:
             def apply_fn(binding: HotkeyBinding) -> Tuple[bool, Optional[str]]:
                 def persist() -> bool:
@@ -567,24 +714,35 @@ class HrlController(QtCore.QObject):
             dlg = HotkeyCaptureDialog(self._hotkeys.current or self._prefs.hotkey, apply_fn)
             dlg.exec_()
         finally:
+            self._dialog_open = False
             self._hotkeys.suppressed = False
+            if self._window_tracker is not None:
+                self._window_tracker.request_refresh()
+            self._apply_overlay_presentation()
 
     def _configure_launcher_cmd(self) -> None:
-        cur = load_launcher_command(self._launcher_cmd_path)
-        cur_text = " ".join(cur) if cur else ""
-        text, ok = QtWidgets.QInputDialog.getText(
-            None,
-            Strings.t("设置战网启动命令", "Set Launcher Command"),
-            Strings.t(
-                "重启炉石时执行的命令（例如 faugus-launcher --game <game-id>）：",
-                "Command to run when restarting Hearthstone (e.g. faugus-launcher --game <game-id>):",
-            ),
-            QtWidgets.QLineEdit.Normal,
-            cur_text,
-        )
-        if ok and text.strip():
-            if not save_launcher_command(self._launcher_cmd_path, text):
-                self._floating.show_feedback(Strings.t("无效", "Err"), False)
+        self._dialog_open = True
+        try:
+            cur = load_launcher_command(self._launcher_cmd_path)
+            cur_text = " ".join(cur) if cur else ""
+            text, ok = QtWidgets.QInputDialog.getText(
+                None,
+                Strings.t("设置战网启动命令", "Set Launcher Command"),
+                Strings.t(
+                    "重启炉石时执行的命令（例如 faugus-launcher --game <game-id>）：",
+                    "Command to run when restarting Hearthstone (e.g. faugus-launcher --game <game-id>):",
+                ),
+                QtWidgets.QLineEdit.Normal,
+                cur_text,
+            )
+            if ok and text.strip():
+                if not save_launcher_command(self._launcher_cmd_path, text):
+                    self._floating.show_feedback(Strings.t("无效", "Err"), False)
+        finally:
+            self._dialog_open = False
+            if self._window_tracker is not None:
+                self._window_tracker.request_refresh()
+            self._apply_overlay_presentation()
 
     def _save_diagnostics(self) -> None:
         report = build_diagnostics_report()
@@ -688,6 +846,8 @@ class HrlController(QtCore.QObject):
 
     def quit_app(self) -> None:
         self._stop_event.set()
+        if self._window_tracker is not None:
+            self._window_tracker.dispose()
         self._turn_monitor.stop()
         self._hotkeys.dispose()
         self._tray.hide()

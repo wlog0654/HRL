@@ -9,7 +9,7 @@
   - Data: `%LOCALAPPDATA%\HsReconnectLite\`
 - Linux (`linux/`): Linux x86_64, X11, kernel `CONFIG_INET_DIAG_DESTROY=y` (Proton/Wine/Faugus/Steam/Lutris)
   - Deps: `gcc`, `python3-pyqt5`, `python3-xlib`
-  - Build/test/package: `cd linux && make test` (17 unit tests) · `sh linux/package.sh` (outputs `dist/HRL-<ver>-linux-x86_64.tar.gz`)
+  - Build/test/package: `cd linux && make test` (18 unit tests) · `sh linux/package.sh` (outputs `dist/HRL-<ver>-linux-x86_64.tar.gz`)
   - Release install/uninstall: extract tarball and run `./install.sh` (or `./install.sh --no-setcap`) · `~/.local/share/hrl-linux/uninstall.sh`
   - Helper self-test: `~/.local/libexec/hrl-sock-destroy --self-test` (exit `0` ok, `2` missing `CAP_NET_ADMIN`, `3` not established/not owned)
   - CLI: `hrl-linux --inspect | --smoke | --disconnect`
@@ -25,6 +25,6 @@
 
 ## Source Map
 
-- Windows: `src/Program.cs` (entry/tray), `src/ConnectionSelector.cs` (match selection), `src/NativeTcp.cs` (`SetTcpEntry`), `src/TurnReminder.cs` (`Power.log` + alerts), `src/GameActions.cs` & `src/OverwatchRuntime.cs`, `src/LogRetention.cs`, `src/FloatingButton.cs` & `src/OverlayInteraction.cs`, `src/Hotkey.cs` & `src/HotkeyCapture.cs`, `src/Strings.cs`.
+- Windows: `src/Program.cs` (entry/tray), `src/ConnectionSelector.cs` (match selection), `src/NativeTcp.cs` (`SetTcpEntry`), `src/TurnReminder.cs` (`Power.log` + alerts), `src/GameActions.cs` & `src/OverwatchRuntime.cs`, `src/LogRetention.cs`, `src/FloatingButton.cs`, `src/OverlayInteraction.cs` & `src/WindowAttachment.cs`, `src/Hotkey.cs` & `src/HotkeyCapture.cs`, `src/Strings.cs`.
 - Linux: `linux/native/hrl_sock_destroy.c` (Netlink `SOCK_DESTROY` helper), `linux/hrl_linux/{main,connection_selector,proc_tcp,turn_reminder,x11_desktop,log_retention,game_actions,ui,config_store,strings}.py`, `linux/tests/test_*.py`, `linux/Makefile`.
 - CI: `.github/workflows/build.yml` (`windows-latest` + `ubuntu-24.04`).

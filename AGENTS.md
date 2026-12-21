@@ -51,7 +51,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 
 ## 4. Repository Map
 
-### `src/` (19 files)
+### `src/` (20 files)
 | File | Responsibility |
 | --- | --- |
 | `Program.cs` | Entry point, single-instance mutex, UAC elevation, CLI flags, `TrayContext`, menu wiring, background coordination, diagnostics |
@@ -62,7 +62,8 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 | `GameActions.cs` | Hearthstone & OW close/restart state machine, bounded retries, Battle.net `WM_CLOSE` policy, `LauncherPreferences` |
 | `OverwatchRuntime.cs` | `Overwatch.exe` + same-directory `OWNeacClient.exe` / `NeacLoader.exe` handle-verified termination & NEAC launch detection |
 | `LogRetention.cs` | Bounded historical Hearthstone `Logs` cleanup (>256 MiB -> ~192 MiB), active/newest session & reparse-point safety |
-| `OverlayInteraction.cs` | Drag gesture threshold, multi-monitor clamping, atomic `overlay.ini` persistence (`enabled`, `x`, `y`, `hotkey`, `modifiers`, `flashOnTurn`, `focusOnTurn`, `lang`) |
+| `OverlayInteraction.cs` | Drag gesture threshold, multi-monitor clamping, `RelativeOverlayPlacement`, atomic `overlay.ini` persistence (`enabled`, `attachToGame`, `x`, `y`, `relX`, `relY`, `hotkey`, `modifiers`, `flashOnTurn`, `focusOnTurn`, `lang`) |
+| `WindowAttachment.cs` | Event-driven `WindowsGameWindowTracker` (`SetWinEventHook` + client-rect tracking) for game-attached floating button visibility and follow |
 | `FloatingButton.cs` | Per-pixel alpha topmost non-activating overlay window, drag/click handling, DPI rescaling, localized status badges |
 | `LayeredSurface.cs` | `UpdateLayeredWindow` alpha rendering helper |
 | `NativeContextMenu.cs` | Windows native popup menu bridge from WinForms `ContextMenuStrip` (shared by floating button and tray icon) |
@@ -103,7 +104,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `.\package.ps1 -SkipDesktopT
 
 ## 7. Linux Subproject (`linux/`)
 
-- **Build & Test**: `cd linux && make test` compiles `build/hrl-sock-destroy` (`gcc -O2 -Wall -Wextra -Werror`) and runs 17 offline unit tests (including live self-owned loopback `/proc/net/tcp` enumeration; never touches Hearthstone).
+- **Build & Test**: `cd linux && make test` compiles `build/hrl-sock-destroy` (`gcc -O2 -Wall -Wextra -Werror`) and runs 18 offline unit tests (including live self-owned loopback `/proc/net/tcp` enumeration; never touches Hearthstone).
 - **Install & Capability Boundary**: `cd linux && make install` installs the helper to `~/.local/libexec/hrl-sock-destroy` (a native Linux filesystem, required when the repo lives on NTFS), `~/.local/bin/hrl-linux`, and `~/.local/share/applications/hrl-linux.desktop`. Only `hrl-sock-destroy` receives `sudo setcap cap_net_admin=ep`; the PyQt5 GUI must stay unprivileged.
 - **Helper Defense-in-Depth**: `hrl-sock-destroy` must always re-verify caller UID ownership, `/proc/<pid>/comm == Hearthstone.exe` (except `--self-test`), `/proc/net/tcp` `ESTABLISHED` state, and `/proc/<pid>/fd` socket inode ownership before sending Netlink `SOCK_DESTROY`.
 - **Windows Packaging Isolation**: `package.ps1` uses an explicit allowlist, so `linux/` never leaks into Windows release ZIPs. GitHub Actions (`.github/workflows/build.yml`) runs both `windows-latest` and `ubuntu-24.04` (`cd linux && make test`).

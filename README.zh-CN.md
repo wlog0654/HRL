@@ -11,6 +11,7 @@
 ## 核心功能
 
 - **精准对局拔线**：单击不抢焦点的半透明悬浮按钮（`拔线` / `Drop`）或按全局快捷键（默认 `Ctrl+Shift+R`，可自定义），仅关闭唯一确认的对局 IPv4 TCP 连接（Windows 走 `SetTcpEntry`，Linux 走内核 Netlink `SOCK_DESTROY`）。
+- **悬浮窗吸附游戏**：默认开启（右键菜单可切换「吸附到炉石窗口」）。悬浮按钮按相对比例跟随炉石窗口移动与缩放，切到其他窗口、最小化或关闭游戏时自动隐藏；取消勾选可恢复桌面自由悬浮。
 - **到我回合提醒**：只读增量解析 `Power.log`（等 `PowerTaskList` 进入 `MAIN_READY` / `MAIN_ACTION` 再触发，避免酒馆战斗动画未播完误切），右键可独立开关「任务栏闪烁」与「强制切回炉石」，两项均关闭时完全停止轮询。
 - **游戏开关与重启**：强制关闭或快速重启炉石（Windows 端同时支持 OW 退出后清理同目录 NEAC 残留及重启后自动收起战网）。
 - **历史日志清理**：每 30 分钟后台清理炉石 `Logs`（超 256 MiB 裁至约 192 MiB），始终保留当前与最新会话。
@@ -47,7 +48,7 @@ sudo apt install python3-pyqt5 python3-xlib
 
 3. 在应用程序菜单搜索 **HRL** 点击启动（或在终端运行 `hrl-linux`）。卸载执行 `~/.local/share/hrl-linux/uninstall.sh`。
 
-从源码构建并打包：`sh linux/package.sh`（编译、跑完 17 项测试并生成 `dist/HRL-*-linux-*.tar.gz`）。
+从源码构建并打包：`sh linux/package.sh`（编译、跑完 18 项测试并生成 `dist/HRL-*-linux-*.tar.gz`）。
 
 命令行参数：`--inspect`（只读连接诊断）、`--smoke`（启动自检）、`--disconnect`（Linux 单次拔线）/ `--idle-probe`（Windows）。
 

@@ -6,9 +6,11 @@ import os
 import select
 import threading
 import time
+from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
-from .config_store import HotkeyBinding, MOD_ALT, MOD_CTRL, MOD_SHIFT
+from .config_store import HotkeyBinding, MOD_ALT, MOD_CTRL, MOD_SHIFT, Rect
+from .proc_tcp import find_hearthstone_processes
 from .strings import Strings
 
 try:
@@ -353,3 +355,279 @@ class X11HotkeyManager:
                 os.close(fd)
             except OSError:
                 pass
+
+
+@dataclass(frozen=True)
+class GameWindowSnapshot:
+    found: bool = False
+    visible: bool = False
+    game_focused: bool = False
+    own_process_focused: bool = False
+    client_bounds: Optional[Rect] = None
+
+
+class X11GameWindowTracker:
+    """Event-driven X11 tracker for Hearthstone window visibility, focus, and client geometry."""
+
+    def __init__(
+        self,
+        on_changed: Callable[[GameWindowSnapshot], None],
+        log_fn: Optional[Callable[[str], None]] = None,
+        discovery_interval_sec: float = 1.5,
+    ) -> None:
+        self._on_changed = on_changed
+        self._log_fn = log_fn
+        self._discovery_interval = discovery_interval_sec
+        self._own_pid = os.getpid()
+        self._lock = threading.Lock()
+        self._enabled = False
+        self._disposed = False
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._wake_r: Optional[int] = None
+        self._wake_w: Optional[int] = None
+        self._last_snapshot = GameWindowSnapshot()
+
+    @property
+    def current(self) -> GameWindowSnapshot:
+        with self._lock:
+            return self._last_snapshot
+
+    def set_enabled(self, enabled: bool) -> None:
+        with self._lock:
+            if self._disposed or self._enabled == enabled:
+                return
+            self._enabled = enabled
+            if enabled:
+                if not _is_x11_session():
+                    return
+                self._stop_event.clear()
+                self._wake_r, self._wake_w = os.pipe()
+                self._thread = threading.Thread(
+                    target=self._run_loop, name="hrl-x11-window-tracker", daemon=True
+                )
+                self._thread.start()
+            else:
+                self._stop_locked()
+
+    def request_refresh(self) -> None:
+        with self._lock:
+            w = self._wake_w
+        if w is not None:
+            try:
+                os.write(w, b"r")
+            except OSError:
+                pass
+
+    def dispose(self) -> None:
+        with self._lock:
+            if self._disposed:
+                return
+            self._disposed = True
+            self._enabled = False
+            t = self._stop_locked()
+        if t is not None and t.is_alive():
+            t.join(timeout=1.5)
+
+    def _stop_locked(self) -> Optional[threading.Thread]:
+        self._stop_event.set()
+        w = self._wake_w
+        if w is not None:
+            try:
+                os.write(w, b"q")
+            except OSError:
+                pass
+        t = self._thread
+        self._thread = None
+        self._last_snapshot = GameWindowSnapshot()
+        return t
+
+    def _emit_if_changed(self, snapshot: GameWindowSnapshot) -> None:
+        with self._lock:
+            if snapshot == self._last_snapshot:
+                return
+            self._last_snapshot = snapshot
+        self._on_changed(snapshot)
+
+    def _run_loop(self) -> None:
+        dpy = None
+        try:
+            dpy = xdisplay.Display()
+            root = dpy.screen().root
+            root.change_attributes(event_mask=X.PropertyChangeMask)
+            dpy.sync()
+
+            atom_client_list = dpy.intern_atom("_NET_CLIENT_LIST")
+            atom_active = dpy.intern_atom("_NET_ACTIVE_WINDOW")
+            atom_wm_pid = dpy.intern_atom("_NET_WM_PID")
+            atom_wm_state = dpy.intern_atom("_NET_WM_STATE")
+            atom_hidden = dpy.intern_atom("_NET_WM_STATE_HIDDEN")
+
+            tracked_win = None
+            tracked_pid: Optional[int] = None
+            tracked_ancestor_ids: set = set()
+            last_discovery = 0.0
+
+            def subscribe_window(win) -> set:
+                ancestors: set = set()
+                try:
+                    win.change_attributes(event_mask=X.StructureNotifyMask | X.PropertyChangeMask)
+                except Exception:
+                    pass
+                cur = win
+                for _ in range(4):
+                    try:
+                        tree = cur.query_tree()
+                        parent = getattr(tree, "parent", None)
+                        if parent is None or int(parent.id) == int(root.id):
+                            break
+                        parent.change_attributes(event_mask=X.StructureNotifyMask)
+                        ancestors.add(int(parent.id))
+                        cur = parent
+                    except Exception:
+                        break
+                try:
+                    dpy.sync()
+                except Exception:
+                    pass
+                return ancestors
+
+            def resolve_hs_window():
+                procs = find_hearthstone_processes()
+                if len(procs) != 1:
+                    return None, None
+                pid = procs[0].pid
+                win = X11WindowAlerter._find_window_by_pid(dpy, root, pid)
+                return (win, pid) if win is not None else (None, None)
+
+            def read_snapshot(win, pid) -> Tuple[GameWindowSnapshot, bool]:
+                if win is None or pid is None:
+                    return GameWindowSnapshot(), False
+                try:
+                    attrs = win.get_attributes()
+                    geom = win.get_geometry()
+                    # Verify window still belongs to the tracked PID
+                    pid_prop = win.get_full_property(atom_wm_pid, X.AnyPropertyType)
+                    if pid_prop is not None and pid_prop.value and int(pid_prop.value[0]) != pid:
+                        return GameWindowSnapshot(), False
+                except Exception:
+                    return GameWindowSnapshot(), False
+
+                # Check minimized / unmapped
+                if attrs.map_state != X.IsViewable:
+                    return GameWindowSnapshot(found=True, visible=False), True
+                try:
+                    st = win.get_full_property(atom_wm_state, X.AnyPropertyType)
+                    if st is not None and st.value and atom_hidden in st.value:
+                        return GameWindowSnapshot(found=True, visible=False), True
+                except Exception:
+                    pass
+
+                if geom.width < 64 or geom.height < 64:
+                    return GameWindowSnapshot(found=True, visible=False), True
+
+                try:
+                    tr = root.translate_coords(win, 0, 0)
+                except Exception:
+                    return GameWindowSnapshot(), False
+
+                bounds = Rect(tr.x, tr.y, tr.x + geom.width, tr.y + geom.height)
+
+                game_focused = False
+                own_focused = False
+                try:
+                    active_prop = root.get_full_property(atom_active, X.AnyPropertyType)
+                    if active_prop is not None and active_prop.value:
+                        active_id = int(active_prop.value[0])
+                        if active_id == int(win.id) or active_id in tracked_ancestor_ids:
+                            game_focused = True
+                        elif active_id != 0:
+                            aw = dpy.create_resource_object("window", active_id)
+                            ap = aw.get_full_property(atom_wm_pid, X.AnyPropertyType)
+                            if ap is not None and ap.value:
+                                active_pid = int(ap.value[0])
+                                if active_pid == pid:
+                                    game_focused = True
+                                elif active_pid == self._own_pid:
+                                    own_focused = True
+                except Exception:
+                    pass
+
+                return GameWindowSnapshot(
+                    found=True,
+                    visible=True,
+                    game_focused=game_focused,
+                    own_process_focused=own_focused,
+                    client_bounds=bounds,
+                ), True
+
+            while not self._stop_event.is_set():
+                now = time.monotonic()
+                if tracked_win is None and (now - last_discovery) >= self._discovery_interval:
+                    last_discovery = now
+                    win, pid = resolve_hs_window()
+                    if win is not None:
+                        tracked_win = win
+                        tracked_pid = pid
+                        tracked_ancestor_ids = subscribe_window(win)
+
+                snap, still_valid = read_snapshot(tracked_win, tracked_pid)
+                if tracked_win is not None and not still_valid:
+                    tracked_win = None
+                    tracked_pid = None
+                    tracked_ancestor_ids = set()
+                    last_discovery = 0.0
+                self._emit_if_changed(snap)
+
+                with self._lock:
+                    wake_r = self._wake_r
+                if wake_r is None or self._stop_event.is_set():
+                    break
+
+                if not dpy.pending_events():
+                    timeout = self._discovery_interval if tracked_win is None else 2.0
+                    rlist, _, _ = select.select([dpy.fileno(), wake_r], [], [], timeout)
+                    if wake_r in rlist:
+                        try:
+                            os.read(wake_r, 64)
+                        except OSError:
+                            pass
+                    if self._stop_event.is_set():
+                        break
+                # Coalesce all pending X11 events so rapid window drags never lag behind
+                need_rediscover = False
+                while dpy.pending_events():
+                    ev = dpy.next_event()
+                    if ev.type == X.DestroyNotify and tracked_win is not None:
+                        if int(ev.window.id) == int(tracked_win.id):
+                            tracked_win = None
+                            tracked_pid = None
+                            tracked_ancestor_ids = set()
+                            need_rediscover = True
+                    elif ev.type == X.ReparentNotify and tracked_win is not None:
+                        if int(ev.window.id) == int(tracked_win.id):
+                            tracked_ancestor_ids = subscribe_window(tracked_win)
+                    elif ev.type == X.PropertyNotify and int(ev.window.id) == int(root.id):
+                        if ev.atom == atom_client_list and tracked_win is None:
+                            need_rediscover = True
+                if need_rediscover:
+                    last_discovery = 0.0
+        except Exception as exc:
+            if self._log_fn and not self._stop_event.is_set():
+                self._log_fn(f"X11GameWindowTracker error: {exc}")
+        finally:
+            if dpy is not None:
+                try:
+                    dpy.close()
+                except Exception:
+                    pass
+            with self._lock:
+                r, w = self._wake_r, self._wake_w
+                self._wake_r = None
+                self._wake_w = None
+            for fd in (r, w):
+                if fd is not None:
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass

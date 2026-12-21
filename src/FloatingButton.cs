@@ -19,6 +19,16 @@ namespace HsReconnectLite {
         int currentDpi = 96;
         public Action<Point> MenuRequested;
         public Action DisplayChangedCallback;
+        public Func<Point, Point> ClampPosition;
+        bool movingProgrammatically;
+        public bool IsDragging { get { return gesture.Active && gesture.Dragging; } }
+        public void EnsureHandle() { if (!IsDisposed && !IsHandleCreated) CreateHandle(); }
+        public void MoveProgrammatically(Point location) {
+            if (IsDisposed || Location == location) return;
+            movingProgrammatically = true;
+            try { Location = location; }
+            finally { movingProgrammatically = false; }
+        }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct NativeRect { public int Left, Top, Right, Bottom; }
         string label = Strings.DefaultButtonLabel();
@@ -62,9 +72,9 @@ namespace HsReconnectLite {
                 var rectangle = (NativeRect)System.Runtime.InteropServices.Marshal.PtrToStructure(message.LParam, typeof(NativeRect));
                 ClientSize = new Size(DesktopUi.Pixels(76, currentDpi), DesktopUi.Pixels(40, currentDpi));
                 var previous = badge; badge = Branding.LoadBadge(DesktopUi.Pixels(18, currentDpi)); if (previous != null) previous.Dispose();
-                Location = KeepOnScreen(new Point(rectangle.Left, rectangle.Top));
+                Location = ClampPoint(new Point(rectangle.Left, rectangle.Top));
                 RefreshSurface();
-                if (ready && moved != null) moved();
+                if (ready && !movingProgrammatically && moved != null) moved();
                 if (DisplayChangedCallback != null) DisplayChangedCallback();
                 message.Result = IntPtr.Zero; return;
             }
@@ -126,12 +136,12 @@ namespace HsReconnectLite {
             bool dragged = gesture.Dragging;
             bool clicked = gesture.End(PointToScreen(e.Location), SystemInformation.DragSize);
             Capture = false; Cursor = Cursors.Default; Opacity = ClientRectangle.Contains(e.Location) ? 0.94 : 0.68;
-            if (dragged || !clicked) { Location = KeepOnScreen(Location); if (moved != null) moved(); }
+            if (dragged || !clicked) { Location = ClampPoint(Location); if (moved != null) moved(); }
             else if (!busy && ClientRectangle.Contains(e.Location) && activate != null) activate();
         }
         protected override void OnMouseCaptureChanged(EventArgs e) {
             base.OnMouseCaptureChanged(e);
-            if (!Capture && gesture.Active) { gesture.Cancel(); Cursor = Cursors.Default; Location = KeepOnScreen(Location); if (moved != null) moved(); }
+            if (!Capture && gesture.Active) { gesture.Cancel(); Cursor = Cursors.Default; Location = ClampPoint(Location); if (moved != null) moved(); }
         }
         public void RefreshLanguage() {
             if (!busy && !feedbackTimer.Enabled) {
@@ -144,12 +154,13 @@ namespace HsReconnectLite {
             accent = error ? Color.FromArgb(245, 167, 111) : Color.FromArgb(151, 224, 203);
             if (!processing) feedbackTimer.Start(); RefreshSurface();
         }
+        Point ClampPoint(Point desired) { return ClampPosition != null ? ClampPosition(desired) : KeepOnScreen(desired); }
         public Point KeepOnScreen(Point desired) { return OverlayPlacement.Clamp(desired, Size, Screen.AllScreens.Select(s => s.WorkingArea).ToArray()); }
         void DisplayChanged(object sender, EventArgs e) {
             if (IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke((Action)delegate {
-                if (IsDisposed) return; Point clamped = KeepOnScreen(Location);
-                if (clamped != Location) { Location = clamped; if (moved != null) moved(); }
+                if (IsDisposed) return; Point clamped = ClampPoint(Location);
+                if (clamped != Location) { Location = clamped; if (!movingProgrammatically && moved != null) moved(); }
                 if (DisplayChangedCallback != null) DisplayChangedCallback();
             }); } catch (InvalidOperationException) { }
         }

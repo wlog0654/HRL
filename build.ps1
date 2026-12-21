@@ -6,7 +6,7 @@ $outputDirectory = Join-Path $projectRoot 'build'
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 $uiSources = @('Strings.cs', 'Hotkey.cs', 'HotkeyCapture.cs', 'HotkeyDialog.cs', 'OverlayInteraction.cs', 'LayeredSurface.cs', 'DesktopUi.cs', 'NativeContextMenu.cs', 'Branding.cs', 'FloatingButton.cs') | ForEach-Object { Join-Path "$projectRoot\src" $_ }
 $connectionSources = @("$projectRoot\src\ConnectionSelector.cs", "$projectRoot\src\NativeTcp.cs", "$projectRoot\src\LogRetention.cs")
-$appSources = $connectionSources + $uiSources + @("$projectRoot\src\GameActions.cs", "$projectRoot\src\OverwatchRuntime.cs", "$projectRoot\src\TurnReminder.cs", "$projectRoot\src\Program.cs", "$projectRoot\src\AssemblyInfo.cs")
+$appSources = $connectionSources + $uiSources + @("$projectRoot\src\GameActions.cs", "$projectRoot\src\OverwatchRuntime.cs", "$projectRoot\src\TurnReminder.cs", "$projectRoot\src\WindowAttachment.cs", "$projectRoot\src\Program.cs", "$projectRoot\src\AssemblyInfo.cs")
 $desktopResources = @("/win32icon:$projectRoot\assets\AppIcon.ico", "/resource:$projectRoot\assets\AppIcon.ico,HsReconnectLite.AppIcon.ico", "/win32manifest:$projectRoot\src\app.manifest")
 & $compilerPath /nologo /optimize+ /target:winexe /platform:x64 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll "/out:$outputDirectory\HRL.exe" @desktopResources @appSources
 if ($LASTEXITCODE -ne 0) { throw 'App build failed' }

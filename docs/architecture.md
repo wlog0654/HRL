@@ -12,7 +12,7 @@ Windows 会先分发已注册的快捷键，普通窗口的按键事件无法完
 
 配置文件用同目录临时文件加原子替换，兼容缺少快捷键字段的旧配置。运行日志有锁和体积轮换，读取游戏日志只取最多 256 KiB 的尾部。
 
-`FloatingButton` 使用逐像素透明窗口，鼠标点击不激活游戏外窗口，拖动使用系统阈值；显示器变化与 DPI 变化时重新定位和绘制。菜单使用 Windows 原生弹出菜单，资源按使用周期释放。
+`FloatingButton` 使用逐像素透明窗口，鼠标点击不激活游戏外窗口，拖动使用系统阈值；显示器变化与 DPI 变化时重新定位和绘制。默认启用「吸附到炉石窗口」（右键菜单可切换）：Windows 端由 `WindowAttachment.cs`（事件驱动 `SetWinEventHook` + 客户区坐标换算）、Linux 端由 `X11GameWindowTracker`（X11 `PropertyChangeMask` + `StructureNotifyMask`）追踪唯一炉石窗口，按相对锚点 `(relX, relY)` 跟随拖动与缩放，并在切离窗口、最小化或游戏退出时自动隐藏。菜单使用 Windows 原生弹出菜单，资源按使用周期释放。
 
 `Strings.cs` 提供零依赖中英文切换（`UiLanguage.Zh` / `UiLanguage.En`）：启动时优先读取 `overlay.ini` 中的 `lang`，缺省时按 `CultureInfo.CurrentUICulture` 自动选择（中文系统默认中文，其他系统默认英文）。右键悬浮按钮或托盘图标中的 `Language / 语言` 可即时刷新所有菜单、托盘提示与悬浮按钮文字，并原子保存 `lang=zh|en`。
 
@@ -29,7 +29,7 @@ Windows 会先分发已注册的快捷键，普通窗口的按键事件无法完
 | NativeTests | 自建本地套接字的 PID、地址、端口和状态枚举 |
 | HotkeyTests | 按键规范、实际 Windows 注册冲突、失败回退、释放注册、持久化与录入 |
 | HotkeyCaptureTests | 真实系统输入、已占用组合键录入、防误触其他程序及关闭/失焦释放捕获 |
-| OverlayTests | 拖动阈值、负坐标、显示器位置恢复与配置损坏恢复 |
+| OverlayTests | 拖动阈值、负坐标、显示器位置恢复、相对窗口锚点与可见性规则及配置损坏恢复 |
 | OverlayWindowTests | 实际悬浮窗交互、拖动、忙碌反馈与模拟 DPI 变化 |
 | TrayIntegrationTests | 共享防重入、后台执行、错误处理与显隐 |
 | DesktopUiTests | 图标尺寸、菜单状态及 USER / GDI 资源释放 |
@@ -85,7 +85,7 @@ Log.FileSizeLimit.Int=-1
 
 清理不跟随路径上的重解析点，不递归删除目录，不处理其他扩展名；删除前复核路径、长度及修改时间，变化或锁定文件跳过。退出时取消后续清理，清理失败与拔线互不影响。只写本地结果，不显示系统通知。该功能不修改游戏日志配置，不解除客户端的 10 MB 单文件上限，也不能让已停止写入的日志恢复。
 
-运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、位置、回合提醒开关（`flashOnTurn`、`focusOnTurn`，默认关闭）以及界面语言（`lang=zh|en`，缺省时跟随系统语言）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
+运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、吸附开关与相对位置（`attachToGame`、`relX`、`relY`，默认开启吸附）、自由悬浮位置、回合提醒开关（`flashOnTurn`、`focusOnTurn`，默认关闭）以及界面语言（`lang=zh|en`，缺省时跟随系统语言）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
 
 `reconnect-lite.log` 为本地运行日志，超过约 1 MiB 时轮换，最多保留一份 `.old`。右键“保存连接诊断”或执行 `HRL.exe --inspect` 可生成 `diagnostics.txt`，该操作只读取连接信息，不拔线。日志和诊断可能包含路径、PID 与服务器地址，提交 Issue 前请先脱敏；程序不会自动上传。
 

@@ -16,7 +16,7 @@ Because Windows dispatches already-registered hotkeys before normal window key e
 
 Configuration files use same-directory temp writes plus atomic replacement, maintaining backward compatibility with older configs missing newer keys. Runtime logs are lock-protected and size-rotated (~1 MiB, at most one `.old` backup). Disconnect log inspection reads at most the trailing 256 KiB.
 
-`FloatingButton` is a per-pixel alpha layered window (`WS_EX_NOACTIVATE | WS_EX_TOPMOST`) that never steals focus on click, uses system drag thresholds, and rescales/repositions on monitor or per-monitor DPI changes. Both the floating button and tray icon share one Windows native popup menu (`NativeContextMenu`), releasing USER/GDI handles deterministically.
+`FloatingButton` is a per-pixel alpha layered window (`WS_EX_NOACTIVATE | WS_EX_TOPMOST`) that never steals focus on click, uses system drag thresholds, and rescales/repositions on monitor or per-monitor DPI changes. **Attach to Hearthstone window** is enabled by default (toggleable in the right-click menu): Windows tracks the unique Hearthstone window via event-driven `SetWinEventHook` (`WindowAttachment.cs`), and Linux X11 tracks it via `PropertyChangeMask` + `StructureNotifyMask` (`X11GameWindowTracker`), maintaining relative anchor `(relX, relY)` on move/resize and auto-hiding when Hearthstone loses focus, minimizes, or exits. Both the floating button and tray icon share one Windows native popup menu (`NativeContextMenu`), releasing USER/GDI handles deterministically.
 
 ## Automated Verification
 
@@ -34,7 +34,7 @@ Configuration files use same-directory temp writes plus atomic replacement, main
 | `HotkeyCaptureTests` | Real system input, capturing occupied hotkeys without triggering other apps, hook release on close/blur |
 | `SelectionTests` | Stale logs, target PID filtering, port `1119` exact-match rules, login port exclusion, multi-candidate rejection |
 | `NativeTests` | Self-owned local socket PID, address, port, and TCP state enumeration |
-| `OverlayTests` | Drag threshold, negative multi-monitor coordinates, off-screen clamping, `overlay.ini` persistence & corruption recovery |
+| `OverlayTests` | Drag threshold, negative multi-monitor coordinates, off-screen clamping, relative game-window anchor & visibility matrix, `overlay.ini` persistence & corruption recovery |
 | `OverlayWindowTests` | Live layered window interaction, drag vs click, busy feedback, simulated DPI change |
 | `TrayIntegrationTests` | Shared re-entrancy & 2-second cooldown, off-UI worker execution, cross-thread safety, overlay show/hide |
 | `DesktopUiTests` | Icon sizing, menu state sync, USER/GDI handle cleanup |
@@ -83,7 +83,7 @@ Restart Hearthstone to apply. HRL never modifies `client.config` automatically, 
 ### Local Data Files
 
 Stored in `%LOCALAPPDATA%\HsReconnectLite\`:
-- `overlay.ini`: Floating button visibility (`enabled`), position (`x`, `y`), hotkey (`hotkey`, `modifiers`), turn alerts (`flashOnTurn`, `focusOnTurn`), and UI language (`lang=zh|en`). Missing or invalid keys fall back to defaults.
+- `overlay.ini`: Floating button visibility (`enabled`), game-window attachment (`attachToGame`, default on, plus relative anchor `relX`/`relY`), free-floating position (`x`, `y`), hotkey (`hotkey`, `modifiers`), turn alerts (`flashOnTurn`, `focusOnTurn`), and UI language (`lang=zh|en`). Missing or invalid keys fall back to defaults.
 - `battle-net-path.txt` / `overwatch-path.txt`: User-selected executable paths.
 - `reconnect-lite.log` (+ `.old`): Local runtime log rotated around 1 MiB.
 - `diagnostics.txt`: Written on demand via **Save diagnostics** or `HRL.exe --inspect` (read-only, never disconnects). Scrub paths, PIDs, and IPs before attaching to public issues.

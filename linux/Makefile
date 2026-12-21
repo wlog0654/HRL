@@ -26,9 +26,11 @@ test: all
 install: all
 	install -d "$(LIBEXEC_DIR)" "$(BIN_DIR)" "$(APP_DIR)"
 	install -m 0755 "$(TARGET)" "$(LIBEXEC_DIR)/hrl-sock-destroy"
+	rm -f "$(BIN_DIR)/hrl-linux"
 	printf '#!/bin/sh\nset -eu\nexec "%s/hrl-linux" "$$@"\n' "$(CURDIR)" > "$(BIN_DIR)/hrl-linux"
 	chmod 0755 "$(BIN_DIR)/hrl-linux"
-	printf '[Desktop Entry]\nType=Application\nName=HRL (Hearthstone Reconnect Lite)\nName[zh_CN]=HRL 炉石拔线\nComment=Lightweight Hearthstone Battlegrounds reconnect & turn reminder utility\nComment[zh_CN]=炉石传说酒馆一键拔线与回合提醒工具\nExec=%s/hrl-linux\nIcon=%s/assets/icon.png\nTerminal=false\nCategories=Game;Utility;\nKeywords=Hearthstone;Battlegrounds;HRL;Reconnect;\nStartupNotify=false\n' "$(BIN_DIR)" "$(REPO_ROOT)" > "$(APP_DIR)/hrl-linux.desktop"
+	printf '[Desktop Entry]\nType=Application\nName=HRL (Hearthstone Reconnect Lite)\nName[zh_CN]=HRL 炉石拔线\nComment=Lightweight Hearthstone Battlegrounds reconnect & turn reminder utility\nComment[zh_CN]=炉石传说酒馆一键拔线与回合提醒工具\nExec=%s/hrl-linux\nIcon=%s/assets/icon.png\nTerminal=false\nCategories=Game;Utility;\nKeywords=Hearthstone;Battlegrounds;HRL;Reconnect;\nStartupNotify=false\n' "$(BIN_DIR)" "$(REPO_ROOT)" > "$(APP_DIR)/hrl-linux.desktop.tmp"
+	mv -f "$(APP_DIR)/hrl-linux.desktop.tmp" "$(APP_DIR)/hrl-linux.desktop"
 	@echo ""
 	@echo "Installed helper to $(LIBEXEC_DIR)/hrl-sock-destroy"
 	@echo "Grant CAP_NET_ADMIN once on a native Linux filesystem:"

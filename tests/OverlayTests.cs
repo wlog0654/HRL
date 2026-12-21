@@ -26,20 +26,39 @@ class OverlayTests {
         Check("negative monitor coordinates retained", OverlayPlacement.Clamp(new Point(-1000, 50), new Size(76, 40), new[] { primary, left }) == new Point(-1000, 50));
         Check("button stays inside bottom edge", OverlayPlacement.Clamp(new Point(40, 1030), new Size(76, 40), new[] { primary }) == new Point(40, 1000));
         Check("missing monitor list handled", OverlayPlacement.Clamp(new Point(20, 20), new Size(76, 40), new Rectangle[0]) == new Point(20, 20));
+        var gameRect = new Rectangle(200, 100, 1280, 720);
+        var btnSize = new Size(76, 40);
+        Point relScreen = RelativeOverlayPlacement.ToScreen(gameRect, btnSize, 0.5, 0.25);
+        Check("relative placement maps into game client rect", relScreen == new Point(200 + 602, 100 + 170));
+        double outRx, outRy; Point outClamped;
+        RelativeOverlayPlacement.FromScreen(new Point(200 + 602, 100 + 170), gameRect, btnSize, out outRx, out outRy, out outClamped);
+        Check("relative roundtrip preserves position and clamps inside game", outClamped == relScreen && Math.Abs(outRx - 0.5) < 0.002 && Math.Abs(outRy - 0.25) < 0.002);
+        var movedGame = new Rectangle(-1000, 50, 1600, 900);
+        Point followed = RelativeOverlayPlacement.ToScreen(movedGame, btnSize, outRx, outRy);
+        Check("dragging and resizing game preserves relative anchor", followed.X >= movedGame.Left && followed.X + btnSize.Width <= movedGame.Right && Math.Abs((followed.X - movedGame.Left) - (1600 - 76) * 0.5) <= 2);
+        RelativeOverlayPlacement.FromScreen(new Point(9999, -500), gameRect, btnSize, out outRx, out outRy, out outClamped);
+        Check("dragging outside game clamps to game edges", outClamped == new Point(gameRect.Right - btnSize.Width, gameRect.Top) && outRx == 1.0 && outRy == 0.0);
+        Check("attached visibility hides when game unfocused or absent",
+            !RelativeOverlayPlacement.ShouldShow(true, true, false, false) &&
+            !RelativeOverlayPlacement.ShouldShow(true, true, true, false) &&
+            RelativeOverlayPlacement.ShouldShow(true, true, true, true) &&
+            RelativeOverlayPlacement.ShouldShow(true, false, false, false) &&
+            !RelativeOverlayPlacement.ShouldShow(false, true, true, true));
         string directory = Path.Combine(Path.GetTempPath(), "HsOverlayTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "overlay.ini");
         try {
-            Check("missing preferences default to visible and alerts off", OverlayPreferences.Load(path).Enabled && !OverlayPreferences.Load(path).FlashOnTurnStart && !OverlayPreferences.Load(path).FocusOnTurnStart && !OverlayPreferences.Load(path).Language.HasValue);
-            var preferences = new OverlayPreferences { Enabled = false, Position = new Point(-1000, 70), FlashOnTurnStart = true, FocusOnTurnStart = true, Language = UiLanguage.En };
+            var defaults = OverlayPreferences.Load(path);
+            Check("missing preferences default to visible, attach on, and alerts off", defaults.Enabled && defaults.AttachToGame && !defaults.FlashOnTurnStart && !defaults.FocusOnTurnStart && !defaults.Language.HasValue);
+            var preferences = new OverlayPreferences { Enabled = false, AttachToGame = false, Position = new Point(-1000, 70), RelativeX = 0.25, RelativeY = 0.75, FlashOnTurnStart = true, FocusOnTurnStart = true, Language = UiLanguage.En };
             Check("preferences saved", preferences.Save(path));
             var loaded = OverlayPreferences.Load(path);
-            Check("visibility, coordinates, turn alerts, and language restored", !loaded.Enabled && loaded.Position == new Point(-1000, 70) && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart && loaded.Language == UiLanguage.En);
-            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.FlashOnTurnStart = false; preferences.Language = UiLanguage.Zh;
-            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart && OverlayPreferences.Load(path).Language == UiLanguage.Zh);
-            File.WriteAllText(path, "enabled=nonsense\nx=2147483647999\ny=oops\nflashOnTurn=bad\nfocusOnTurn=2\nlang=fr");
+            Check("visibility, attach, coordinates, relative anchor, turn alerts, and language restored", !loaded.Enabled && !loaded.AttachToGame && loaded.Position == new Point(-1000, 70) && Math.Abs(loaded.RelativeX - 0.25) < 0.001 && Math.Abs(loaded.RelativeY - 0.75) < 0.001 && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart && loaded.Language == UiLanguage.En);
+            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.AttachToGame = true; preferences.FlashOnTurnStart = false; preferences.Language = UiLanguage.Zh;
+            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && OverlayPreferences.Load(path).AttachToGame && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart && OverlayPreferences.Load(path).Language == UiLanguage.Zh);
+            File.WriteAllText(path, "enabled=nonsense\nattachToGame=bad\nx=2147483647999\ny=oops\nrelX=NaN\nrelY=999\nflashOnTurn=bad\nfocusOnTurn=2\nlang=fr");
             var corrupt = OverlayPreferences.Load(path);
-            Check("corrupted settings recover to defaults", corrupt.Enabled && !corrupt.Position.HasValue && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart && !corrupt.Language.HasValue);
+            Check("corrupted settings recover to defaults", corrupt.Enabled && corrupt.AttachToGame && !corrupt.Position.HasValue && Math.Abs(corrupt.RelativeX - RelativeOverlayPlacement.DefaultRelativeX) < 0.001 && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart && !corrupt.Language.HasValue);
         } finally {
             foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);

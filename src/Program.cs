@@ -120,9 +120,13 @@ namespace HsReconnectLite {
         int logMaintenanceRunning;
         readonly FloatingButton overlay;
         readonly ToolStripMenuItem overlayToggle;
+        readonly ToolStripMenuItem attachToggle;
         readonly ToolStripMenuItem flashTurnToggle;
         readonly ToolStripMenuItem focusTurnToggle;
         readonly TurnReminderMonitor turnMonitor;
+        readonly WindowsGameWindowTracker windowTracker;
+        GameWindowSnapshot lastGameSnapshot;
+        bool menuOpen;
         readonly bool ownsTurnMonitor;
         readonly OverlayPreferences preferences;
         readonly Action disconnectOperation;
@@ -158,6 +162,9 @@ namespace HsReconnectLite {
             overlayToggle = new ToolStripMenuItem("") { Checked = preferences.Enabled };
             overlayToggle.Click += delegate { SetOverlayVisible(!preferences.Enabled); };
             menu.Items.Add(overlayToggle);
+            attachToggle = new ToolStripMenuItem("") { Checked = preferences.AttachToGame };
+            attachToggle.Click += delegate { SetAttachToGame(!preferences.AttachToGame); };
+            menu.Items.Add(attachToggle);
             menu.Items.Add(new ToolStripSeparator());
             flashTurnToggle = new ToolStripMenuItem("") { Checked = preferences.FlashOnTurnStart };
             flashTurnToggle.Click += delegate { SetTurnReminder(!preferences.FlashOnTurnStart, preferences.FocusOnTurnStart); };
@@ -186,9 +193,13 @@ namespace HsReconnectLite {
             tray = new NotifyIcon();
             RefreshTrayIcon(); tray.Visible = true;
             tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(Control.MousePosition); };
-            overlay = new FloatingButton(Reconnect, SavePreferences, menu, preferences.Position);
+            overlay = new FloatingButton(Reconnect, OnOverlayMoved, menu, preferences.Position);
+            overlay.EnsureHandle();
             overlay.MenuRequested = ShowMenu; overlay.DisplayChangedCallback = RefreshTrayIcon;
-            if (preferences.Enabled) overlay.Show();
+            overlay.ClampPosition = ClampOverlayPosition;
+            windowTracker = smoke ? null : new WindowsGameWindowTracker(OnGameWindowChanged);
+            if (windowTracker != null) windowTracker.SetEnabled(preferences.AttachToGame);
+            ApplyOverlayPresentation();
             hotkey = new HotkeyRegistration(Reconnect);
             string hotkeyError;
             if (!hotkey.TryChange(preferences.Hotkey, null, out hotkeyError)) {
@@ -196,7 +207,7 @@ namespace HsReconnectLite {
             }
             RefreshLocalizedText();
             if (turnMonitor != null) turnMonitor.Configure(preferences.FlashOnTurnStart, preferences.FocusOnTurnStart);
-            Program.Log("START lang=" + Strings.Format(Strings.Current) + " floating=" + preferences.Enabled + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
+            Program.Log("START lang=" + Strings.Format(Strings.Current) + " floating=" + preferences.Enabled + " attach=" + preferences.AttachToGame + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
             if (smoke) {
                 timer = new System.Windows.Forms.Timer { Interval = idleProbe ? 7000 : 1500 };
                 timer.Tick += delegate { Program.Log("SMOKE PASS: tray and floating button started; no disconnect invoked."); ExitThread(); };
@@ -226,6 +237,7 @@ namespace HsReconnectLite {
         void RefreshLocalizedText() {
             hotkeyMenuItem.Text = Strings.T("设置快捷键…", "Set hotkey…");
             overlayToggle.Text = Strings.T("显示悬浮按钮", "Show floating button");
+            attachToggle.Text = Strings.T("吸附到炉石窗口", "Attach to Hearthstone window");
             flashTurnToggle.Text = Strings.T("到我回合：任务栏闪烁", "My turn: Flash taskbar");
             focusTurnToggle.Text = Strings.T("到我回合：强制切回炉石", "My turn: Focus Hearthstone");
             closeGame.Text = Strings.T("关闭炉石", "Close Hearthstone");
@@ -260,14 +272,14 @@ namespace HsReconnectLite {
                 using (var dialog = new HotkeyDialog(preferences.Hotkey, ApplyHotkey)) {
                     hotkeyDialog = dialog; dialog.ShowDialog();
                 }
-            } finally { hotkeyDialog = null; hotkey.Suppressed = false; }
+            } finally { hotkeyDialog = null; hotkey.Suppressed = false; if (windowTracker != null) windowTracker.RefreshNow(); ApplyOverlayPresentation(); }
         }
         string ApplyHotkey(HotkeyBinding candidate) {
             string error;
             bool changed = hotkey.TryChange(candidate, delegate {
                 var previous = preferences.Hotkey;
                 preferences.Hotkey = candidate;
-                preferences.Position = overlay.Location;
+                if (!preferences.AttachToGame || windowTracker == null) preferences.Position = overlay.Location;
                 if (smoke || preferences.Save(preferencesPath)) return true;
                 preferences.Hotkey = previous; return false;
             }, out error);
@@ -284,14 +296,68 @@ namespace HsReconnectLite {
         }
         void ShowMenu(Point point) {
             if (exiting) return;
+            menuOpen = true;
             try { RefreshTrayIcon(); NativeContextMenu.Show(menu, point); }
             catch (Exception ex) { Program.Log("MENU FAILED " + ex.Message); }
+            finally { menuOpen = false; if (windowTracker != null) windowTracker.RefreshNow(); ApplyOverlayPresentation(); }
+        }
+        Point ClampOverlayPosition(Point desired) {
+            if (windowTracker != null && preferences.AttachToGame && lastGameSnapshot.Found && lastGameSnapshot.Visible) {
+                double rx, ry; Point clamped;
+                RelativeOverlayPlacement.FromScreen(desired, lastGameSnapshot.ClientBounds, overlay.Size, out rx, out ry, out clamped);
+                return clamped;
+            }
+            return overlay.KeepOnScreen(desired);
+        }
+        void OnGameWindowChanged(GameWindowSnapshot snapshot) {
+            lastGameSnapshot = snapshot;
+            ApplyOverlayPresentation();
+        }
+        void ApplyOverlayPresentation() {
+            if (exiting || overlay == null || overlay.IsDisposed) return;
+            if (!preferences.Enabled) {
+                if (overlay.Visible) overlay.Hide();
+                return;
+            }
+            if (windowTracker == null || !preferences.AttachToGame) {
+                if (!overlay.IsDragging) {
+                    Point freePos = preferences.Position.HasValue ? preferences.Position.Value : overlay.Location;
+                    overlay.MoveProgrammatically(overlay.KeepOnScreen(freePos));
+                }
+                if (!overlay.Visible) overlay.Show();
+                return;
+            }
+            bool ownUi = menuOpen || hotkeyDialog != null || selectingLauncher || overlay.IsDragging;
+            bool focusAllowed = lastGameSnapshot.GameFocused
+                || (overlay.Visible && (lastGameSnapshot.OwnProcessFocused || ownUi));
+            bool shouldShow = RelativeOverlayPlacement.ShouldShow(
+                preferences.Enabled,
+                preferences.AttachToGame,
+                lastGameSnapshot.Found && lastGameSnapshot.Visible,
+                focusAllowed);
+            if (shouldShow) {
+                if (!overlay.IsDragging) {
+                    Point pos = RelativeOverlayPlacement.ToScreen(lastGameSnapshot.ClientBounds, overlay.Size, preferences.RelativeX, preferences.RelativeY);
+                    overlay.MoveProgrammatically(pos);
+                }
+                if (!overlay.Visible) overlay.Show();
+            } else {
+                if (overlay.Visible) overlay.Hide();
+            }
         }
         void SetOverlayVisible(bool visible) {
             preferences.Enabled = visible; overlayToggle.Checked = visible;
-            if (visible) { overlay.Location = overlay.KeepOnScreen(overlay.Location); overlay.Show(); }
-            else overlay.Hide();
+            ApplyOverlayPresentation();
             SavePreferences();
+        }
+        void SetAttachToGame(bool attach) {
+            preferences.AttachToGame = attach;
+            attachToggle.Checked = attach;
+            if (windowTracker != null) windowTracker.SetEnabled(attach);
+            if (!attach) lastGameSnapshot = new GameWindowSnapshot();
+            ApplyOverlayPresentation();
+            SavePreferences();
+            Program.Log("ATTACH TO GAME " + attach);
         }
         void SetTurnReminder(bool flash, bool focus) {
             preferences.FlashOnTurnStart = flash;
@@ -302,9 +368,22 @@ namespace HsReconnectLite {
             SavePreferences();
             Program.Log("TURN REMINDER flash=" + flash + " focus=" + focus);
         }
+        void OnOverlayMoved() {
+            if (smoke || overlay == null || overlay.IsDisposed) return;
+            if (windowTracker != null && preferences.AttachToGame && lastGameSnapshot.Found && lastGameSnapshot.Visible) {
+                double rx, ry; Point clamped;
+                RelativeOverlayPlacement.FromScreen(overlay.Location, lastGameSnapshot.ClientBounds, overlay.Size, out rx, out ry, out clamped);
+                preferences.RelativeX = rx;
+                preferences.RelativeY = ry;
+                overlay.MoveProgrammatically(clamped);
+            } else {
+                preferences.Position = overlay.Location;
+            }
+            SavePreferences();
+        }
         void SavePreferences() {
             if (smoke || overlay == null || overlay.IsDisposed) return;
-            preferences.Position = overlay.Location;
+            if (!preferences.AttachToGame || windowTracker == null) preferences.Position = overlay.Location;
             if (!preferences.Save(preferencesPath)) Program.Log("Could not save overlay preferences; current session remains usable.");
         }
         void Reconnect() {
@@ -346,7 +425,7 @@ namespace HsReconnectLite {
                         if (!validate(path)) { Program.Log("INVALID PROGRAM PATH: " + fileName); overlay.SetFeedback(Strings.T("失败", "Fail"), false, true); return false; }
                         if (!LauncherPreferences.Save(config, path)) { Program.Log("PROGRAM PATH SAVE FAILED; no game action executed."); overlay.SetFeedback(Strings.T("失败", "Fail"), false, true); return false; }
                     }
-                } finally { selectingLauncher = false; hotkey.Suppressed = false; }
+                } finally { selectingLauncher = false; hotkey.Suppressed = false; if (windowTracker != null) windowTracker.RefreshNow(); ApplyOverlayPresentation(); }
             }
             return !exiting;
         }
@@ -398,6 +477,7 @@ namespace HsReconnectLite {
             if (exiting) return;
             exiting = true;
             if (logMaintenance != null) logMaintenance.Dispose();
+            if (windowTracker != null) windowTracker.Dispose();
             if (turnMonitor != null && ownsTurnMonitor) turnMonitor.Dispose();
             actionStop.Cancel(); actionStop.Dispose();
             if (timer != null) { timer.Stop(); timer.Dispose(); }

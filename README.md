@@ -11,6 +11,7 @@ Lightweight **Windows & Linux** quick-action utility for **Hearthstone** (and Ov
 ## Features
 
 - **Targeted Match Disconnect**: Click the topmost translucent floating button (`Drop` / `拔线`) or press the global hotkey (default `Ctrl+Shift+R`, customizable) to close only the verified live match IPv4 TCP socket — `SetTcpEntry(DELETE_TCB)` on Windows, Netlink `SOCK_DESTROY` on Linux.
+- **Game-Attached Overlay**: Enabled by default (`Attach to Hearthstone window` in right-click menu). Follows Hearthstone window moves/resizes by relative anchor and auto-hides when switching away, minimizing, or closing the game; uncheck for free-floating desktop mode.
 - **My-Turn Alerts**: Read-only `Power.log` tailer (`PowerTaskList` `MAIN_READY` / `MAIN_ACTION`, avoids firing early during combat animations) with independent **Flash Taskbar** and **Focus Hearthstone** switches in the right-click menu. Polling stops completely when both are off.
 - **Close / Restart**: Close or relaunch Hearthstone cleanly (and Overwatch + same-directory NEAC cleanup on Windows), with Battle.net window dismissal on Windows.
 - **Historical Log Cleanup**: Trims Hearthstone `Logs` (>256 MiB → ~192 MiB every 30 min) while protecting active and newest sessions.
@@ -47,7 +48,7 @@ sudo apt install python3-pyqt5 python3-xlib
 
 3. Launch **HRL** from your Application Menu (or run `hrl-linux`). Uninstall anytime with `~/.local/share/hrl-linux/uninstall.sh`.
 
-Build & package from source: `sh linux/package.sh` (runs all 17 tests and outputs `dist/HRL-*-linux-*.tar.gz`).
+Build & package from source: `sh linux/package.sh` (runs all 18 tests and outputs `dist/HRL-*-linux-*.tar.gz`).
 
 CLI flags: `--inspect` (read-only diagnostics), `--smoke`, `--disconnect` (Linux) / `--idle-probe` (Windows).
 
