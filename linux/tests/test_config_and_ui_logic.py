@@ -107,6 +107,9 @@ class ConfigAndUiLogicTests(unittest.TestCase):
             defaults = OverlayPreferences.load(cfg)
             self.assertTrue(defaults.enabled)
             self.assertTrue(defaults.attach_to_game)
+            self.assertFalse(defaults.flash_on_turn)
+            self.assertFalse(defaults.notify_on_turn)
+            self.assertFalse(defaults.focus_on_turn)
 
             prefs = OverlayPreferences(
                 enabled=False,
@@ -116,6 +119,7 @@ class ConfigAndUiLogicTests(unittest.TestCase):
                 rel_y=0.75,
                 hotkey=HotkeyBinding("K", MOD_CTRL | MOD_ALT),
                 flash_on_turn=True,
+                notify_on_turn=True,
                 focus_on_turn=True,
                 language=UiLanguage.EN,
             )
@@ -128,17 +132,19 @@ class ConfigAndUiLogicTests(unittest.TestCase):
             self.assertAlmostEqual(loaded.rel_y, 0.75, places=3)
             self.assertEqual(loaded.hotkey, HotkeyBinding("K", MOD_CTRL | MOD_ALT))
             self.assertTrue(loaded.flash_on_turn)
+            self.assertTrue(loaded.notify_on_turn)
             self.assertTrue(loaded.focus_on_turn)
             self.assertEqual(loaded.language, UiLanguage.EN)
 
             # Corrupt file falls back cleanly
             cfg.write_text(
-                "enabled=bogus\nattachToGame=bad\nrelX=NaN\nrelY=inf\nhotkeyKey=F12\nmodifiers=0\n",
+                "enabled=bogus\nattachToGame=bad\nrelX=NaN\nrelY=inf\nnotifyOnTurn=xyz\nhotkeyKey=F12\nmodifiers=0\n",
                 encoding="utf-8",
             )
             corrupted = OverlayPreferences.load(cfg)
             self.assertTrue(corrupted.enabled)
             self.assertTrue(corrupted.attach_to_game)
+            self.assertFalse(corrupted.notify_on_turn)
             self.assertAlmostEqual(corrupted.rel_x, RelativeOverlayPlacement.DEFAULT_REL_X, places=3)
             self.assertEqual(corrupted.hotkey, DEFAULT_HOTKEY)
 

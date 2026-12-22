@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import select
+import shutil
+import subprocess
 import threading
 import time
 from dataclasses import dataclass
@@ -49,13 +51,52 @@ def _x11_mod_mask(modifiers: int) -> int:
 
 
 class X11WindowAlerter:
-    """Flashes taskbar / focuses Hearthstone window matched strictly by _NET_WM_PID."""
+    """Flashes taskbar, sends desktop notification, or focuses Hearthstone matched by _NET_WM_PID."""
 
-    def __init__(self, log_fn: Optional[Callable[[str], None]] = None) -> None:
+    def __init__(
+        self,
+        log_fn: Optional[Callable[[str], None]] = None,
+        notify_callback: Optional[Callable[[str, str], bool]] = None,
+        icon_path: Optional[str] = None,
+    ) -> None:
         self._log_fn = log_fn
+        self._notify_callback = notify_callback
+        self._icon_path = icon_path
+        self._last_notify_id: Optional[int] = None
 
-    def alert_turn_start(self, pid: int, flash: bool, focus: bool) -> bool:
-        if not (flash or focus) or not _is_x11_session():
+    def focus_current_hearthstone(self) -> bool:
+        if not _is_x11_session():
+            return False
+        procs = find_hearthstone_processes()
+        if len(procs) != 1:
+            return False
+        dpy = None
+        try:
+            dpy = xdisplay.Display()
+            root = dpy.screen().root
+            win = self._find_window_by_pid(dpy, root, procs[0].pid)
+            if win is None:
+                return False
+            self._focus_window(dpy, root, win)
+            dpy.sync()
+            return True
+        except Exception as exc:
+            if self._log_fn:
+                self._log_fn(f"X11WindowAlerter focus error: {exc}")
+            return False
+        finally:
+            if dpy is not None:
+                try:
+                    dpy.close()
+                except Exception:
+                    pass
+
+    def alert_turn_start(self, pid: int, flash: bool, notify: bool, focus: bool) -> bool:
+        if not (flash or notify or focus):
+            return False
+        if not _is_x11_session():
+            if notify:
+                return self._send_desktop_notification()
             return False
         dpy = None
         try:
@@ -68,22 +109,35 @@ class X11WindowAlerter:
             if self._is_foreground_and_visible(dpy, root, win):
                 return False
 
+            acted = False
+            focused = False
             if focus:
                 self._focus_window(dpy, root, win)
                 dpy.sync()
-                if flash:
-                    # Wait briefly; if WM blocked focus stealing, fall back to taskbar flash
+                acted = True
+                if flash or notify:
+                    # Wait briefly; if WM blocked focus stealing, fall back to notification/flash
                     time.sleep(0.08)
-                    if not self._is_foreground_and_visible(dpy, root, win):
-                        self._flash_window(dpy, root, win)
-                        dpy.sync()
-                return True
+                    focused = self._is_foreground_and_visible(dpy, root, win)
+                else:
+                    return True
 
-            if flash:
+            if notify and not focused:
+                if self._send_desktop_notification():
+                    acted = True
+
+            if flash and not focused:
                 self._flash_window(dpy, root, win)
                 dpy.sync()
-                return True
-            return False
+                acted = True
+
+            if acted and self._log_fn:
+                self._log_fn(
+                    f"TURN ALERT pid={pid} flash={flash and not focused} "
+                    f"notify={notify and not focused} focus={focus}"
+                )
+
+            return acted
         except Exception as exc:
             if self._log_fn:
                 self._log_fn(f"X11WindowAlerter error: {exc}")
@@ -94,6 +148,74 @@ class X11WindowAlerter:
                     dpy.close()
                 except Exception:
                     pass
+
+    def _send_desktop_notification(self) -> bool:
+        title = Strings.t("HRL · 到你的回合了", "HRL · Your turn")
+        body = Strings.t(
+            "炉石传说已进入你的回合（点击切回游戏）",
+            "Hearthstone is ready for your turn (click to focus)",
+        )
+        if self._notify_callback is not None:
+            try:
+                if self._notify_callback(title, body):
+                    return True
+            except Exception as exc:
+                if self._log_fn:
+                    self._log_fn(f"Desktop notification callback failed: {exc}")
+        notify_send = shutil.which("notify-send")
+        if notify_send:
+            # Do NOT pass desktop-entry to short-lived notify-send: GNOME Shell
+            # watches the D-Bus sender when source.app is resolved and destroys
+            # the notification the millisecond notify-send exits.
+            base_cmd = [
+                notify_send,
+                "-a",
+                "HRL",
+                "-t",
+                "5000",
+                "-h",
+                "string:sound-name:message-new-instant",
+            ]
+            if self._icon_path:
+                base_cmd.extend(["-i", self._icon_path])
+
+            # Prefer -p / -r (libnotify 0.8+) so the notification stays in the
+            # system notification center without piling up duplicate entries.
+            replace_cmd = list(base_cmd) + ["-p"]
+            if self._last_notify_id is not None:
+                replace_cmd.extend(["-r", str(self._last_notify_id)])
+            replace_cmd.extend([title, body])
+            try:
+                res = subprocess.run(
+                    replace_cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    timeout=3,
+                    check=False,
+                )
+                if res.returncode == 0:
+                    out = (res.stdout or "").strip()
+                    if out.isdigit():
+                        self._last_notify_id = int(out)
+                    return True
+                # Fallback for older libnotify without -p / -r flags
+                plain_cmd = list(base_cmd) + [title, body]
+                res2 = subprocess.run(
+                    plain_cmd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                )
+                if res2.returncode == 0:
+                    return True
+            except Exception as exc:
+                if self._log_fn:
+                    self._log_fn(f"notify-send failed: {exc}")
+        return False
 
     @staticmethod
     def _find_window_by_pid(dpy, root, target_pid: int):

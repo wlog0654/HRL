@@ -9,7 +9,7 @@ Faithfully mirrors src/TurnReminder.cs:
   early during Battlegrounds combat animations).
 - Silently replays existing Power.log on initial attach so historical turns never
   false-trigger; advances byte offset only to complete newlines for UTF-8 safety.
-- Completely stops background polling when both flash & focus toggles are off.
+- Completely stops background polling when flash, notify, and focus toggles are all off.
 """
 
 from __future__ import annotations
@@ -399,11 +399,11 @@ class PowerLogTailer:
 
 
 class TurnReminderMonitor:
-    """Background monitor that stops completely when both flash and focus are off."""
+    """Background monitor that stops completely when flash, notify, and focus are all off."""
 
     def __init__(
         self,
-        alert_callback: Callable[[int, bool, bool], None],
+        alert_callback: Callable[[int, bool, bool, bool], None],
         log_fn: Optional[Callable[[str], None]] = None,
         poll_interval_sec: float = 0.5,
     ) -> None:
@@ -412,43 +412,58 @@ class TurnReminderMonitor:
         self._poll_interval = poll_interval_sec
         self._lock = threading.Lock()
         self._flash = False
+        self._notify = False
         self._focus = False
-        self._stop_event = threading.Event()
+        self._stop_event: Optional[threading.Event] = None
         self._thread: Optional[threading.Thread] = None
-        self._tailer = PowerLogTailer()
 
-    def configure(self, flash: bool, focus: bool) -> None:
+    @property
+    def is_running(self) -> bool:
+        with self._lock:
+            return self._thread is not None and self._thread.is_alive()
+
+    def configure(self, flash: bool, notify: bool, focus: bool) -> None:
         with self._lock:
             self._flash = bool(flash)
+            self._notify = bool(notify)
             self._focus = bool(focus)
-            enabled = self._flash or self._focus
+            enabled = self._flash or self._notify or self._focus
             if enabled and (self._thread is None or not self._thread.is_alive()):
-                self._stop_event.clear()
-                self._tailer.reset()
+                stop_ev = threading.Event()
+                self._stop_event = stop_ev
                 self._thread = threading.Thread(
-                    target=self._run_loop, name="hrl-turn-reminder", daemon=True
+                    target=self._run_loop,
+                    args=(stop_ev,),
+                    name="hrl-turn-reminder",
+                    daemon=True,
                 )
                 self._thread.start()
-            elif not enabled and self._thread is not None:
+            elif not enabled and self._stop_event is not None:
                 self._stop_event.set()
+                self._stop_event = None
                 self._thread = None
 
     def stop(self) -> None:
         with self._lock:
             self._flash = False
+            self._notify = False
             self._focus = False
-            self._stop_event.set()
+            if self._stop_event is not None:
+                self._stop_event.set()
+                self._stop_event = None
             t = self._thread
             self._thread = None
         if t is not None and t.is_alive():
             t.join(timeout=2.0)
 
-    def _run_loop(self) -> None:
-        while not self._stop_event.is_set():
+    def _run_loop(self, stop_ev: threading.Event) -> None:
+        tailer = PowerLogTailer()
+        while not stop_ev.is_set():
             with self._lock:
                 flash = self._flash
+                notify = self._notify
                 focus = self._focus
-            if not (flash or focus):
+            if not (flash or notify or focus):
                 break
             try:
                 procs = find_hearthstone_processes()
@@ -456,11 +471,11 @@ class TurnReminderMonitor:
                     proc = procs[0]
                     session = find_active_log_session_dir(proc.game_dir, proc.start_time_utc)
                     power_log = (session / "Power.log") if session is not None else None
-                    if self._tailer.poll(power_log, self._log_fn):
-                        self._alert_callback(proc.pid, flash, focus)
+                    if tailer.poll(power_log, self._log_fn) and not stop_ev.is_set():
+                        self._alert_callback(proc.pid, flash, notify, focus)
                 else:
-                    self._tailer.reset()
+                    tailer.reset()
             except Exception as exc:
                 if self._log_fn is not None:
                     self._log_fn(f"TurnReminder error: {exc}")
-            self._stop_event.wait(self._poll_interval)
+            stop_ev.wait(self._poll_interval)

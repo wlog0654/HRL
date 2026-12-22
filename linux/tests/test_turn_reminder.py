@@ -1,8 +1,13 @@
 import tempfile
+import threading
+import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from hrl_linux.turn_reminder import PowerLogTailer, TurnLogParser
+import hrl_linux.turn_reminder as tr
+from hrl_linux.turn_reminder import PowerLogTailer, TurnLogParser, TurnReminderMonitor
 
 
 BG_HEADER = [
@@ -99,6 +104,56 @@ class TurnReminderTests(unittest.TestCase):
             tailer.poll(p, logs.append)
             self.assertTrue(tailer.truncation_reported)
             self.assertEqual(len(logs), 1)
+
+    def test_monitor_independent_flash_notify_focus_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game_dir = Path(tmp)
+            session = game_dir / "Logs" / "Hearthstone_2026_12_22_12_00_00"
+            session.mkdir(parents=True)
+            power_log = session / "Power.log"
+            power_log.write_text("\n".join(BG_HEADER) + "\n", encoding="utf-8")
+
+            calls = []
+            fired = threading.Event()
+
+            def on_alert(pid, flash, notify, focus):
+                calls.append((pid, flash, notify, focus))
+                fired.set()
+
+            fake_proc = types.SimpleNamespace(pid=4242, game_dir=game_dir, start_time_utc=None)
+            with mock.patch.object(tr, "find_hearthstone_processes", return_value=[fake_proc]), \
+                 mock.patch.object(tr, "find_active_log_session_dir", return_value=session):
+                mon = TurnReminderMonitor(on_alert, poll_interval_sec=0.02)
+                try:
+                    self.assertFalse(mon.is_running)
+                    mon.configure(False, True, False)
+                    self.assertTrue(mon.is_running)
+                    time.sleep(0.08)  # silent initial catch-up
+                    self.assertEqual(calls, [])
+
+                    with power_log.open("a", encoding="utf-8") as f:
+                        f.write(
+                            "D 00:00:25.000 PowerTaskList.DebugPrintPower() - TAG_CHANGE Entity=TestPlayer#1234 tag=CURRENT_PLAYER value=1\n"
+                            "D 00:00:25.001 PowerTaskList.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY\n"
+                        )
+                    self.assertTrue(fired.wait(1.0))
+                    self.assertEqual(calls[-1], (4242, False, True, False))
+
+                    fired.clear()
+                    mon.configure(True, True, False)
+                    with power_log.open("a", encoding="utf-8") as f:
+                        f.write(
+                            "D 00:01:00.000 PowerTaskList.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_NEXT\n"
+                            "D 00:01:01.000 PowerTaskList.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY\n"
+                        )
+                    self.assertTrue(fired.wait(1.0))
+                    self.assertEqual(calls[-1], (4242, True, True, False))
+
+                    mon.configure(False, False, False)
+                    time.sleep(0.08)
+                    self.assertFalse(mon.is_running)
+                finally:
+                    mon.stop()
 
 
 if __name__ == "__main__":

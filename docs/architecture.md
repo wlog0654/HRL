@@ -85,7 +85,7 @@ Log.FileSizeLimit.Int=-1
 
 清理不跟随路径上的重解析点，不递归删除目录，不处理其他扩展名；删除前复核路径、长度及修改时间，变化或锁定文件跳过。退出时取消后续清理，清理失败与拔线互不影响。只写本地结果，不显示系统通知。该功能不修改游戏日志配置，不解除客户端的 10 MB 单文件上限，也不能让已停止写入的日志恢复。
 
-运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、吸附开关与相对位置（`attachToGame`、`relX`、`relY`，默认开启吸附）、自由悬浮位置、回合提醒开关（`flashOnTurn`、`focusOnTurn`，默认关闭）以及界面语言（`lang=zh|en`，缺省时跟随系统语言）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
+运行数据保存在 `%LOCALAPPDATA%\HsReconnectLite\`，沿用旧版目录以兼容已有配置。`overlay.ini` 保存快捷键、按钮显示状态、吸附开关与相对位置（`attachToGame`、`relX`、`relY`，默认开启吸附）、自由悬浮位置、回合提醒开关（`flashOnTurn`、`notifyOnTurn`、`focusOnTurn`，默认关闭）以及界面语言（`lang=zh|en`，缺省时跟随系统语言）；缺少或损坏的字段回退到默认值。保存失败不会破坏原文件，快捷键保存失败则保留原绑定。
 
 `reconnect-lite.log` 为本地运行日志，超过约 1 MiB 时轮换，最多保留一份 `.old`。右键“保存连接诊断”或执行 `HRL.exe --inspect` 可生成 `diagnostics.txt`，该操作只读取连接信息，不拔线。日志和诊断可能包含路径、PID 与服务器地址，提交 Issue 前请先脱敏；程序不会自动上传。
 
@@ -136,10 +136,10 @@ OW 最多发送 4 次启动请求，每次观察 4 秒。只有尚未检测到�
 
 测试覆盖启动不打断正在运行的游戏、NEAC 清理顺序、路径过滤、取消和进程退出竞态。1.5.0 开发时，经用户授权在空闲 OW 中实际检查了退出、残留清理、重启和战网收起；未修改游戏文件、账号或系统保护设置。
 
-## 回合开始提醒（任务栏闪烁与强制切回）
+## 回合开始提醒（任务栏闪烁、系统通知与强制切回）
 
-`TurnReminder.cs` 通过只读增量追踪唯一运行中炉石会话的 `Power.log` 检测本方回合开始，不注入 DLL、不读游戏内存。两个开关（`到我回合：任务栏闪烁`、`到我回合：强制切回炉石`）共享同一份右键菜单，因此悬浮按钮右键与系统托盘图标右键均可独立切换并即时保存到 `overlay.ini`。两项开关均关闭时后台监控完全停止，不轮询进程或日志。
+`TurnReminder.cs` 通过只读增量追踪唯一运行中炉石会话的 `Power.log` 检测本方回合开始，不注入 DLL、不读游戏内存。三个开关（`到我回合：任务栏闪烁`、`到我回合：系统通知`、`到我回合：强制切回炉石`）共享同一份右键菜单，因此悬浮按钮右键与系统托盘图标右键均可独立切换并即时保存到 `overlay.ini`。三项开关均关闭时后台监控完全停止，不轮询进程或日志。
 
 解析器 `TurnLogParser` 基于 `GameState.DebugPrintPower()` / `GameState.DebugPrintGame()` 识别本方玩家（酒馆模式通过 `BACON_DUMMY_PLAYER` 与 `GameAccountId` 唯一区分，构筑模式回退至 `DebugPrintEntityChoices`），但仅在客户端实际动画队列 `PowerTaskList.DebugPrintPower()` 进入本方回合的 `STEP=MAIN_READY` / `MAIN_ACTION` 时触发，避免在酒馆战斗动画尚未播完时因服务端提前下发数据包而误切回。首次挂载已有日志时先静默回放至文件末尾，不对历史回合误报；尾读器按完整换行推进偏移，防止写入中的 UTF-8 多字节字符被截断。
 
-提醒触发前先核验炉石主窗口句柄与进程归属；若炉石已处于前台且未最小化则不操作。任务栏闪烁使用 `FlashWindowEx(FLASHW_ALL | FLASHW_TIMERNOFG)`，强制切回在最小化时先 `SW_RESTORE` 再通过 `SetForegroundWindow` / `AttachThreadInput` / `SwitchToThisWindow` 切至前台；两项同时开启时优先切回，若被系统前台策略拦截则回退至任务栏闪烁。若 `Power.log` 触发客户端 10000KB 截断上限，会在 `reconnect-lite.log` 记录一次提示。
+提醒触发前先核验炉石主窗口句柄与进程归属；若炉石已处于前台且未最小化则不操作。任务栏闪烁使用 `FlashWindowEx(FLASHW_ALL | FLASHW_TIMERNOFG)`；系统通知在 Windows 端走系统托盘原生横幅通知（含系统提示音），Linux 端通过常驻 D-Bus `org.freedesktop.Notifications`（`PyQt5.QtDBus`）发送原生桌面通知（含系统主题提示音、保留在通知中心并通过 `replaces_id` 原地替换，不可用时回退 `notify-send` / 托盘消息），**双端均支持点击通知直接切回炉石窗口**；强制切回在最小化时先 `SW_RESTORE` 再通过 `SetForegroundWindow` / `AttachThreadInput` / `SwitchToThisWindow` 切至前台。同时开启强制切回与通知/闪烁时，若切回成功则不重复弹窗或闪烁，若被系统前台策略拦截则自动回退。若 `Power.log` 触发客户端 10000KB 截断上限，会在 `reconnect-lite.log` 记录一次提示。

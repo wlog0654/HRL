@@ -82,6 +82,7 @@ namespace HsReconnectLite {
         public double RelativeY = RelativeOverlayPlacement.DefaultRelativeY;
         public HotkeyBinding Hotkey = HotkeyBinding.Default;
         public bool FlashOnTurnStart = false;
+        public bool NotifyOnTurnStart = false;
         public bool FocusOnTurnStart = false;
         public UiLanguage? Language;
         public static OverlayPreferences Load(string path) {
@@ -104,6 +105,7 @@ namespace HsReconnectLite {
                     if (pair[0] == "hotkey") hasKey = Int32.TryParse(pair[1], out key);
                     if (pair[0] == "modifiers") hasModifiers = UInt32.TryParse(pair[1], out modifiers);
                     if (pair[0] == "flashOnTurn" && (pair[1] == "0" || pair[1] == "1")) preferences.FlashOnTurnStart = pair[1] == "1";
+                    if (pair[0] == "notifyOnTurn" && (pair[1] == "0" || pair[1] == "1")) preferences.NotifyOnTurnStart = pair[1] == "1";
                     if (pair[0] == "focusOnTurn" && (pair[1] == "0" || pair[1] == "1")) preferences.FocusOnTurnStart = pair[1] == "1";
                     if (pair[0] == "lang") {
                         UiLanguage parsed;
@@ -132,6 +134,7 @@ namespace HsReconnectLite {
                 var binding = Hotkey != null && Hotkey.IsValid ? Hotkey : HotkeyBinding.Default;
                 text += "hotkey=" + (int)binding.Key + Environment.NewLine + "modifiers=" + binding.Modifiers + Environment.NewLine;
                 text += "flashOnTurn=" + (FlashOnTurnStart ? "1" : "0") + Environment.NewLine;
+                text += "notifyOnTurn=" + (NotifyOnTurnStart ? "1" : "0") + Environment.NewLine;
                 text += "focusOnTurn=" + (FocusOnTurnStart ? "1" : "0") + Environment.NewLine;
                 if (Language.HasValue) text += "lang=" + Strings.Format(Language.Value) + Environment.NewLine;
                 File.WriteAllText(temporary, text);

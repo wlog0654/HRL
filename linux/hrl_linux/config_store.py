@@ -254,6 +254,7 @@ class OverlayPreferences:
     rel_y: float = RelativeOverlayPlacement.DEFAULT_REL_Y
     hotkey: HotkeyBinding = field(default_factory=lambda: DEFAULT_HOTKEY)
     flash_on_turn: bool = False
+    notify_on_turn: bool = False
     focus_on_turn: bool = False
     language: Optional[UiLanguage] = None
 
@@ -317,6 +318,8 @@ class OverlayPreferences:
                         pass
                 elif k == "flashOnTurn" and v in ("0", "1"):
                     prefs.flash_on_turn = v == "1"
+                elif k == "notifyOnTurn" and v in ("0", "1"):
+                    prefs.notify_on_turn = v == "1"
                 elif k == "focusOnTurn" and v in ("0", "1"):
                     prefs.focus_on_turn = v == "1"
                 elif k == "lang":
@@ -353,6 +356,7 @@ class OverlayPreferences:
             lines.append(f"hotkeyKey={binding.key.upper()}")
             lines.append(f"modifiers={binding.modifiers}")
             lines.append(f"flashOnTurn={'1' if self.flash_on_turn else '0'}")
+            lines.append(f"notifyOnTurn={'1' if self.notify_on_turn else '0'}")
             lines.append(f"focusOnTurn={'1' if self.focus_on_turn else '0'}")
             if self.language is not None:
                 lines.append(f"lang={format_lang(self.language)}")

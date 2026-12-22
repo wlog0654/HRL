@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 
 namespace HsReconnectLite {
     public interface ITurnAlerter {
-        void AlertTurnStart(bool flash, bool focus);
+        void AlertTurnStart(bool flash, bool notify, bool focus);
     }
 
     public sealed class TurnLogParser {
@@ -428,10 +428,20 @@ namespace HsReconnectLite {
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
         readonly Action<string> log;
-        public WindowsTurnAlerter(Action<string> log = null) { this.log = log; }
+        readonly Action notifyAction;
+        public WindowsTurnAlerter(Action<string> log = null, Action notifyAction = null) {
+            this.log = log;
+            this.notifyAction = notifyAction;
+        }
 
-        public void AlertTurnStart(bool flash, bool focus) {
-            if (!flash && !focus) return;
+        public static bool TryFocusHearthstoneWindow() {
+            IntPtr hwnd; uint pid;
+            if (!TryFindHearthstoneWindow(out hwnd, out pid)) return false;
+            return BringToForeground(hwnd, pid);
+        }
+
+        public void AlertTurnStart(bool flash, bool notify, bool focus) {
+            if (!flash && !notify && !focus) return;
             IntPtr hwnd; uint pid;
             if (!TryFindHearthstoneWindow(out hwnd, out pid)) return;
             if (GetForegroundWindow() == hwnd && !IsIconic(hwnd)) return;
@@ -440,6 +450,14 @@ namespace HsReconnectLite {
             if (focus) {
                 focused = BringToForeground(hwnd, pid);
                 if (log != null) log("TURN ALERT focus=" + focused);
+            }
+            if (notify && !focused && !(GetForegroundWindow() == hwnd && !IsIconic(hwnd))) {
+                bool notified = false;
+                if (notifyAction != null) {
+                    try { notifyAction(); notified = true; }
+                    catch (Exception ex) { if (log != null) log("TURN ALERT notify error=" + ex.Message); }
+                }
+                if (log != null) log("TURN ALERT notify=" + notified);
             }
             if (flash && !focused && !(GetForegroundWindow() == hwnd && !IsIconic(hwnd))) {
                 bool flashed = FlashWindow(hwnd);
@@ -512,6 +530,7 @@ namespace HsReconnectLite {
         CancellationTokenSource loopStop;
         Task loopTask;
         volatile bool flashEnabled;
+        volatile bool notifyEnabled;
         volatile bool focusEnabled;
         bool disposed;
 
@@ -525,12 +544,13 @@ namespace HsReconnectLite {
 
         public bool IsRunning { get { lock (gate) return loopStop != null && !disposed; } }
 
-        public void Configure(bool flash, bool focus) {
+        public void Configure(bool flash, bool notify, bool focus) {
             lock (gate) {
                 if (disposed) return;
                 flashEnabled = flash;
+                notifyEnabled = notify;
                 focusEnabled = focus;
-                bool wantRunning = flash || focus;
+                bool wantRunning = flash || notify || focus;
                 if (wantRunning && loopStop == null) {
                     var stop = new CancellationTokenSource();
                     loopStop = stop;
@@ -550,8 +570,8 @@ namespace HsReconnectLite {
                     string powerLog = powerLogLocator();
                     foundGame = !String.IsNullOrEmpty(powerLog);
                     if (tailer.Poll(powerLog, log) && !token.IsCancellationRequested) {
-                        bool flash = flashEnabled, focus = focusEnabled;
-                        if (flash || focus) alerter.AlertTurnStart(flash, focus);
+                        bool flash = flashEnabled, notify = notifyEnabled, focus = focusEnabled;
+                        if (flash || notify || focus) alerter.AlertTurnStart(flash, notify, focus);
                     }
                 } catch (OperationCanceledException) { break; }
                 catch (Exception ex) { if (log != null) log("TURN MONITOR ERROR " + ex.Message); }

@@ -9,8 +9,8 @@ class TurnReminderTests {
     sealed class FakeAlerter : ITurnAlerter {
         public readonly List<string> Calls = new List<string>();
         public readonly ManualResetEvent Signaled = new ManualResetEvent(false);
-        public void AlertTurnStart(bool flash, bool focus) {
-            lock (Calls) Calls.Add("flash=" + flash + ",focus=" + focus);
+        public void AlertTurnStart(bool flash, bool notify, bool focus) {
+            lock (Calls) Calls.Add("flash=" + flash + ",notify=" + notify + ",focus=" + focus);
             Signaled.Set();
         }
     }
@@ -188,11 +188,11 @@ class TurnReminderTests {
             tailer.Poll(logPath, delegate { warnings++; });
             Check("truncation warning logged exactly once", warnings == 1 && tailer.TruncationReported);
 
-            // 6. TurnReminderMonitor lifecycle and independent flash/focus flags.
+            // 6. TurnReminderMonitor lifecycle and independent flash/notify/focus flags.
             var alerter = new FakeAlerter();
             using (var monitor = new TurnReminderMonitor(alerter, delegate { return logPath; }, null, 25, 25)) {
-                Check("monitor idle when both switches disabled", !monitor.IsRunning);
-                monitor.Configure(true, false);
+                Check("monitor idle when all switches disabled", !monitor.IsRunning);
+                monitor.Configure(true, false, false);
                 Check("monitor starts when flash enabled", monitor.IsRunning);
                 Thread.Sleep(80); // allow initial silent catch-up
                 Check("monitor catch-up fires zero alerts", alerter.Calls.Count == 0);
@@ -204,19 +204,28 @@ class TurnReminderTests {
                     "D 17:58:01.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=玩家一#1 tag=CURRENT_PLAYER value=1 \r\n" +
                     "D 17:58:01.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY \r\n",
                     new UTF8Encoding(false));
-                Check("monitor triggers flash-only alert on live turn", alerter.Signaled.WaitOne(1500) && alerter.Calls.Count == 1 && alerter.Calls[0] == "flash=True,focus=False");
+                Check("monitor triggers flash-only alert on live turn", alerter.Signaled.WaitOne(1500) && alerter.Calls.Count == 1 && alerter.Calls[0] == "flash=True,notify=False,focus=False");
 
                 alerter.Signaled.Reset();
-                monitor.Configure(false, true);
+                monitor.Configure(false, true, false);
+                File.AppendAllText(logPath,
+                    "D 17:58:30.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=玩家一#1 tag=CURRENT_PLAYER value=0 \r\n" +
+                    "D 17:58:31.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=玩家一#1 tag=CURRENT_PLAYER value=1 \r\n" +
+                    "D 17:58:31.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY \r\n",
+                    new UTF8Encoding(false));
+                Check("monitor switches live to notify-only alert", alerter.Signaled.WaitOne(1500) && alerter.Calls.Count == 2 && alerter.Calls[1] == "flash=False,notify=True,focus=False");
+
+                alerter.Signaled.Reset();
+                monitor.Configure(false, false, true);
                 File.AppendAllText(logPath,
                     "D 17:59:00.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=玩家一#1 tag=CURRENT_PLAYER value=0 \r\n" +
                     "D 17:59:01.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=玩家一#1 tag=CURRENT_PLAYER value=1 \r\n" +
                     "D 17:59:01.0000000 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY \r\n",
                     new UTF8Encoding(false));
-                Check("monitor switches live to focus-only alert", alerter.Signaled.WaitOne(1500) && alerter.Calls.Count == 2 && alerter.Calls[1] == "flash=False,focus=True");
+                Check("monitor switches live to focus-only alert", alerter.Signaled.WaitOne(1500) && alerter.Calls.Count == 3 && alerter.Calls[2] == "flash=False,notify=False,focus=True");
 
-                monitor.Configure(false, false);
-                Check("monitor stops when both switches disabled", !monitor.IsRunning);
+                monitor.Configure(false, false, false);
+                Check("monitor stops when all switches disabled", !monitor.IsRunning);
             }
         } finally {
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }

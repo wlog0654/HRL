@@ -122,6 +122,7 @@ namespace HsReconnectLite {
         readonly ToolStripMenuItem overlayToggle;
         readonly ToolStripMenuItem attachToggle;
         readonly ToolStripMenuItem flashTurnToggle;
+        readonly ToolStripMenuItem notifyTurnToggle;
         readonly ToolStripMenuItem focusTurnToggle;
         readonly TurnReminderMonitor turnMonitor;
         readonly WindowsGameWindowTracker windowTracker;
@@ -155,7 +156,7 @@ namespace HsReconnectLite {
             preferences = smoke ? new OverlayPreferences() : OverlayPreferences.Load(preferencesPath);
             if (!smoke) Strings.Current = preferences.Language ?? Strings.SystemDefault();
             ownsTurnMonitor = monitor == null;
-            turnMonitor = monitor ?? (smoke ? null : new TurnReminderMonitor(null, null, Program.Log));
+            turnMonitor = monitor ?? (smoke ? null : new TurnReminderMonitor(new WindowsTurnAlerter(Program.Log, ShowTurnNotification), null, Program.Log));
             menu = new ContextMenuStrip();
             menu.Items.Add("", null, delegate { Reconnect(); });
             hotkeyMenuItem = menu.Items.Add("", null, delegate { ConfigureHotkey(); });
@@ -167,10 +168,13 @@ namespace HsReconnectLite {
             menu.Items.Add(attachToggle);
             menu.Items.Add(new ToolStripSeparator());
             flashTurnToggle = new ToolStripMenuItem("") { Checked = preferences.FlashOnTurnStart };
-            flashTurnToggle.Click += delegate { SetTurnReminder(!preferences.FlashOnTurnStart, preferences.FocusOnTurnStart); };
+            flashTurnToggle.Click += delegate { SetTurnReminder(!preferences.FlashOnTurnStart, preferences.NotifyOnTurnStart, preferences.FocusOnTurnStart); };
             menu.Items.Add(flashTurnToggle);
+            notifyTurnToggle = new ToolStripMenuItem("") { Checked = preferences.NotifyOnTurnStart };
+            notifyTurnToggle.Click += delegate { SetTurnReminder(preferences.FlashOnTurnStart, !preferences.NotifyOnTurnStart, preferences.FocusOnTurnStart); };
+            menu.Items.Add(notifyTurnToggle);
             focusTurnToggle = new ToolStripMenuItem("") { Checked = preferences.FocusOnTurnStart };
-            focusTurnToggle.Click += delegate { SetTurnReminder(preferences.FlashOnTurnStart, !preferences.FocusOnTurnStart); };
+            focusTurnToggle.Click += delegate { SetTurnReminder(preferences.FlashOnTurnStart, preferences.NotifyOnTurnStart, !preferences.FocusOnTurnStart); };
             menu.Items.Add(focusTurnToggle);
             menu.Items.Add(new ToolStripSeparator());
             closeGame = menu.Items.Add("", null, delegate { GameCommand(false); });
@@ -193,6 +197,7 @@ namespace HsReconnectLite {
             tray = new NotifyIcon();
             RefreshTrayIcon(); tray.Visible = true;
             tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowMenu(Control.MousePosition); };
+            tray.BalloonTipClicked += delegate { if (!exiting && !smoke) WindowsTurnAlerter.TryFocusHearthstoneWindow(); };
             overlay = new FloatingButton(Reconnect, OnOverlayMoved, menu, preferences.Position);
             overlay.EnsureHandle();
             overlay.MenuRequested = ShowMenu; overlay.DisplayChangedCallback = RefreshTrayIcon;
@@ -206,8 +211,8 @@ namespace HsReconnectLite {
                 Program.Log("HOTKEY UNAVAILABLE " + hotkeyError);
             }
             RefreshLocalizedText();
-            if (turnMonitor != null) turnMonitor.Configure(preferences.FlashOnTurnStart, preferences.FocusOnTurnStart);
-            Program.Log("START lang=" + Strings.Format(Strings.Current) + " floating=" + preferences.Enabled + " attach=" + preferences.AttachToGame + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
+            if (turnMonitor != null) turnMonitor.Configure(preferences.FlashOnTurnStart, preferences.NotifyOnTurnStart, preferences.FocusOnTurnStart);
+            Program.Log("START lang=" + Strings.Format(Strings.Current) + " floating=" + preferences.Enabled + " attach=" + preferences.AttachToGame + " hotkey=" + (hotkey.Current != null) + " flashTurn=" + preferences.FlashOnTurnStart + " notifyTurn=" + preferences.NotifyOnTurnStart + " focusTurn=" + preferences.FocusOnTurnStart + " admin=" + new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator));
             if (smoke) {
                 timer = new System.Windows.Forms.Timer { Interval = idleProbe ? 7000 : 1500 };
                 timer.Tick += delegate { Program.Log("SMOKE PASS: tray and floating button started; no disconnect invoked."); ExitThread(); };
@@ -239,6 +244,7 @@ namespace HsReconnectLite {
             overlayToggle.Text = Strings.T("显示悬浮按钮", "Show floating button");
             attachToggle.Text = Strings.T("吸附到炉石窗口", "Attach to Hearthstone window");
             flashTurnToggle.Text = Strings.T("到我回合：任务栏闪烁", "My turn: Flash taskbar");
+            notifyTurnToggle.Text = Strings.T("到我回合：系统通知", "My turn: System notification");
             focusTurnToggle.Text = Strings.T("到我回合：强制切回炉石", "My turn: Focus Hearthstone");
             closeGame.Text = Strings.T("关闭炉石", "Close Hearthstone");
             restartGame.Text = Strings.T("重启炉石", "Restart Hearthstone");
@@ -359,14 +365,29 @@ namespace HsReconnectLite {
             SavePreferences();
             Program.Log("ATTACH TO GAME " + attach);
         }
-        void SetTurnReminder(bool flash, bool focus) {
+        void SetTurnReminder(bool flash, bool notify, bool focus) {
             preferences.FlashOnTurnStart = flash;
+            preferences.NotifyOnTurnStart = notify;
             preferences.FocusOnTurnStart = focus;
             flashTurnToggle.Checked = flash;
+            notifyTurnToggle.Checked = notify;
             focusTurnToggle.Checked = focus;
-            if (turnMonitor != null) turnMonitor.Configure(flash, focus);
+            if (turnMonitor != null) turnMonitor.Configure(flash, notify, focus);
             SavePreferences();
-            Program.Log("TURN REMINDER flash=" + flash + " focus=" + focus);
+            Program.Log("TURN REMINDER flash=" + flash + " notify=" + notify + " focus=" + focus);
+        }
+        void ShowTurnNotification() {
+            if (exiting || overlay == null || overlay.IsDisposed) return;
+            try {
+                overlay.BeginInvoke((Action)delegate {
+                    if (exiting || tray == null) return;
+                    tray.ShowBalloonTip(
+                        5000,
+                        Strings.T("HRL · 到你的回合了", "HRL · Your turn"),
+                        Strings.T("炉石传说已进入你的回合（点击切回游戏）", "Hearthstone is ready for your turn (click to focus)"),
+                        ToolTipIcon.None);
+                });
+            } catch (InvalidOperationException) { }
         }
         void OnOverlayMoved() {
             if (smoke || overlay == null || overlay.IsDisposed) return;

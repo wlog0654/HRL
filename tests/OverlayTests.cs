@@ -49,16 +49,16 @@ class OverlayTests {
         string path = Path.Combine(directory, "overlay.ini");
         try {
             var defaults = OverlayPreferences.Load(path);
-            Check("missing preferences default to visible, attach on, and alerts off", defaults.Enabled && defaults.AttachToGame && !defaults.FlashOnTurnStart && !defaults.FocusOnTurnStart && !defaults.Language.HasValue);
-            var preferences = new OverlayPreferences { Enabled = false, AttachToGame = false, Position = new Point(-1000, 70), RelativeX = 0.25, RelativeY = 0.75, FlashOnTurnStart = true, FocusOnTurnStart = true, Language = UiLanguage.En };
+            Check("missing preferences default to visible, attach on, and alerts off", defaults.Enabled && defaults.AttachToGame && !defaults.FlashOnTurnStart && !defaults.NotifyOnTurnStart && !defaults.FocusOnTurnStart && !defaults.Language.HasValue);
+            var preferences = new OverlayPreferences { Enabled = false, AttachToGame = false, Position = new Point(-1000, 70), RelativeX = 0.25, RelativeY = 0.75, FlashOnTurnStart = true, NotifyOnTurnStart = true, FocusOnTurnStart = true, Language = UiLanguage.En };
             Check("preferences saved", preferences.Save(path));
             var loaded = OverlayPreferences.Load(path);
-            Check("visibility, attach, coordinates, relative anchor, turn alerts, and language restored", !loaded.Enabled && !loaded.AttachToGame && loaded.Position == new Point(-1000, 70) && Math.Abs(loaded.RelativeX - 0.25) < 0.001 && Math.Abs(loaded.RelativeY - 0.75) < 0.001 && loaded.FlashOnTurnStart && loaded.FocusOnTurnStart && loaded.Language == UiLanguage.En);
-            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.AttachToGame = true; preferences.FlashOnTurnStart = false; preferences.Language = UiLanguage.Zh;
-            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && OverlayPreferences.Load(path).AttachToGame && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart && OverlayPreferences.Load(path).Language == UiLanguage.Zh);
-            File.WriteAllText(path, "enabled=nonsense\nattachToGame=bad\nx=2147483647999\ny=oops\nrelX=NaN\nrelY=999\nflashOnTurn=bad\nfocusOnTurn=2\nlang=fr");
+            Check("visibility, attach, coordinates, relative anchor, turn alerts, and language restored", !loaded.Enabled && !loaded.AttachToGame && loaded.Position == new Point(-1000, 70) && Math.Abs(loaded.RelativeX - 0.25) < 0.001 && Math.Abs(loaded.RelativeY - 0.75) < 0.001 && loaded.FlashOnTurnStart && loaded.NotifyOnTurnStart && loaded.FocusOnTurnStart && loaded.Language == UiLanguage.En);
+            preferences.Position = new Point(250, 90); preferences.Enabled = true; preferences.AttachToGame = true; preferences.FlashOnTurnStart = false; preferences.NotifyOnTurnStart = true; preferences.Language = UiLanguage.Zh;
+            Check("atomic overwrite supported", preferences.Save(path) && OverlayPreferences.Load(path).Position == new Point(250, 90) && OverlayPreferences.Load(path).AttachToGame && !OverlayPreferences.Load(path).FlashOnTurnStart && OverlayPreferences.Load(path).NotifyOnTurnStart && OverlayPreferences.Load(path).FocusOnTurnStart && OverlayPreferences.Load(path).Language == UiLanguage.Zh);
+            File.WriteAllText(path, "enabled=nonsense\nattachToGame=bad\nx=2147483647999\ny=oops\nrelX=NaN\nrelY=999\nflashOnTurn=bad\nnotifyOnTurn=xyz\nfocusOnTurn=2\nlang=fr");
             var corrupt = OverlayPreferences.Load(path);
-            Check("corrupted settings recover to defaults", corrupt.Enabled && corrupt.AttachToGame && !corrupt.Position.HasValue && Math.Abs(corrupt.RelativeX - RelativeOverlayPlacement.DefaultRelativeX) < 0.001 && !corrupt.FlashOnTurnStart && !corrupt.FocusOnTurnStart && !corrupt.Language.HasValue);
+            Check("corrupted settings recover to defaults", corrupt.Enabled && corrupt.AttachToGame && !corrupt.Position.HasValue && Math.Abs(corrupt.RelativeX - RelativeOverlayPlacement.DefaultRelativeX) < 0.001 && !corrupt.FlashOnTurnStart && !corrupt.NotifyOnTurnStart && !corrupt.FocusOnTurnStart && !corrupt.Language.HasValue);
         } finally {
             foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);

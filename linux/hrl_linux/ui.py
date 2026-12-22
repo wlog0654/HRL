@@ -9,6 +9,12 @@ from typing import Callable, List, Optional, Tuple
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
+try:
+    from PyQt5 import QtDBus
+    HAS_QT_DBUS = True
+except ImportError:
+    HAS_QT_DBUS = False
+
 from .config_store import (
     DEFAULT_HOTKEY,
     DragGesture,
@@ -369,12 +375,113 @@ class HotkeyCaptureDialog(QtWidgets.QDialog):
         self._try_apply(binding)
 
 
+class _DesktopNotifier(QtCore.QObject):
+    """Persistent D-Bus org.freedesktop.Notifications client with click-to-focus support."""
+
+    def __init__(
+        self,
+        on_clicked: Callable[[], None],
+        icon_path: Optional[str],
+        tray: QtWidgets.QSystemTrayIcon,
+        log_fn: Optional[Callable[[str], None]] = None,
+    ) -> None:
+        super().__init__()
+        self._on_clicked = on_clicked
+        self._icon_path = icon_path or ""
+        self._tray = tray
+        self._log_fn = log_fn
+        self._last_id: int = 0
+        self._clickable_id: int = 0
+        self._bus = None
+        if HAS_QT_DBUS:
+            bus = QtDBus.QDBusConnection.sessionBus()
+            if bus.isConnected():
+                self._bus = bus
+                bus.connect(
+                    "org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications",
+                    "ActionInvoked",
+                    self._on_action_invoked,
+                )
+                bus.connect(
+                    "org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications",
+                    "NotificationClosed",
+                    self._on_notification_closed,
+                )
+
+    def show_turn_notification(self, title: str, body: str) -> None:
+        if self._bus is not None and HAS_QT_DBUS:
+            try:
+                replaces = QtDBus.QDBusArgument()
+                replaces.add(self._last_id, QtCore.QMetaType.UInt)
+
+                actions = QtDBus.QDBusArgument()
+                actions.beginArray(QtCore.QMetaType.QString)
+                actions.add("default")
+                actions.add(Strings.t("切回炉石", "Focus Hearthstone"))
+                actions.endArray()
+
+                msg = QtDBus.QDBusMessage.createMethodCall(
+                    "org.freedesktop.Notifications",
+                    "/org/freedesktop/Notifications",
+                    "org.freedesktop.Notifications",
+                    "Notify",
+                )
+                msg.setArguments([
+                    "HRL",
+                    replaces,
+                    self._icon_path,
+                    title,
+                    body,
+                    actions,
+                    {"sound-name": "message-new-instant"},
+                    5000,
+                ])
+                reply = self._bus.call(msg)
+                if reply.type() == QtDBus.QDBusMessage.ReplyMessage and reply.arguments():
+                    nid = reply.arguments()[0]
+                    if isinstance(nid, int) and nid > 0:
+                        self._last_id = nid
+                        self._clickable_id = nid
+                    return
+                if self._log_fn:
+                    self._log_fn(f"QtDBus Notify failed: {reply.errorMessage()}")
+            except Exception as exc:
+                if self._log_fn:
+                    self._log_fn(f"QtDBus Notify exception: {exc}")
+
+        self._tray.showMessage(
+            title,
+            body,
+            QtWidgets.QSystemTrayIcon.Information,
+            5000,
+        )
+
+    @QtCore.pyqtSlot(QtDBus.QDBusMessage)
+    def _on_action_invoked(self, msg: QtDBus.QDBusMessage) -> None:
+        args = msg.arguments()
+        if len(args) >= 2 and int(args[0]) == self._clickable_id and str(args[1]) == "default":
+            self._clickable_id = 0
+            self._last_id = 0
+            self._on_clicked()
+
+    @QtCore.pyqtSlot(QtDBus.QDBusMessage)
+    def _on_notification_closed(self, msg: QtDBus.QDBusMessage) -> None:
+        args = msg.arguments()
+        if len(args) >= 1 and int(args[0]) == self._last_id:
+            self._last_id = 0
+
+
 class HrlController(QtCore.QObject):
     """Main desktop coordinator connecting tray, floating button, hotkeys, TurnReminder, and actions."""
 
     _action_finished = QtCore.pyqtSignal(object)  # ActionOutcome
     _hotkey_triggered = QtCore.pyqtSignal()
     _game_window_changed = QtCore.pyqtSignal(object)  # GameWindowSnapshot
+    _turn_notify_requested = QtCore.pyqtSignal(str, str)
 
     def __init__(self, app: QtWidgets.QApplication, smoke: bool = False) -> None:
         super().__init__()
@@ -401,6 +508,7 @@ class HrlController(QtCore.QObject):
         self._action_finished.connect(self._on_action_finished)
         self._hotkey_triggered.connect(self.trigger_disconnect)
         self._game_window_changed.connect(self._on_game_window_changed)
+        self._turn_notify_requested.connect(self._show_turn_notification)
 
         self._menu = QtWidgets.QMenu()
         self._menu.aboutToShow.connect(self._on_menu_about_to_show)
@@ -418,6 +526,7 @@ class HrlController(QtCore.QObject):
         self._tray = QtWidgets.QSystemTrayIcon(_build_app_icon(), self._app)
         self._tray.setContextMenu(self._menu)
         self._tray.activated.connect(self._on_tray_activated)
+        self._tray.messageClicked.connect(self._focus_hearthstone_from_notification)
         self._tray.show()
 
         self._window_tracker: Optional[X11GameWindowTracker] = (
@@ -439,13 +548,27 @@ class HrlController(QtCore.QObject):
         if not ok and err:
             self._logger.write(f"Initial hotkey registration warning: {err}")
 
-        self._alerter = X11WindowAlerter(log_fn=self._logger.write)
+        icon_path = _find_icon_path()
+        icon_str = str(icon_path) if icon_path is not None else None
+        self._notifier = _DesktopNotifier(
+            on_clicked=self._focus_hearthstone_from_notification,
+            icon_path=icon_str,
+            tray=self._tray,
+            log_fn=self._logger.write,
+        )
+        self._alerter = X11WindowAlerter(
+            log_fn=self._logger.write,
+            notify_callback=self._request_turn_notification,
+            icon_path=icon_str,
+        )
         self._turn_monitor = TurnReminderMonitor(
             alert_callback=self._alerter.alert_turn_start,
             log_fn=self._logger.write,
         )
         self._turn_monitor.configure(
-            self._prefs.flash_on_turn, self._prefs.focus_on_turn
+            self._prefs.flash_on_turn,
+            self._prefs.notify_on_turn,
+            self._prefs.focus_on_turn,
         )
 
         self.refresh_localized_text()
@@ -481,6 +604,11 @@ class HrlController(QtCore.QObject):
         self._act_flash.setCheckable(True)
         self._act_flash.setChecked(self._prefs.flash_on_turn)
         self._act_flash.triggered.connect(self._toggle_flash_on_turn)
+
+        self._act_notify = self._menu.addAction("")
+        self._act_notify.setCheckable(True)
+        self._act_notify.setChecked(self._prefs.notify_on_turn)
+        self._act_notify.triggered.connect(self._toggle_notify_on_turn)
 
         self._act_focus = self._menu.addAction("")
         self._act_focus.setCheckable(True)
@@ -529,6 +657,9 @@ class HrlController(QtCore.QObject):
         self._act_hotkey.setText(Strings.t("设置快捷键...", "Set Hotkey..."))
         self._act_flash.setText(
             Strings.t("到我回合：任务栏闪烁", "My Turn: Flash Taskbar")
+        )
+        self._act_notify.setText(
+            Strings.t("到我回合：系统通知", "My Turn: System Notification")
         )
         self._act_focus.setText(
             Strings.t("到我回合：强制切回炉石", "My Turn: Focus Hearthstone")
@@ -677,15 +808,39 @@ class HrlController(QtCore.QObject):
         self._prefs.flash_on_turn = bool(checked)
         self._prefs.save(self._prefs_path)
         self._turn_monitor.configure(
-            self._prefs.flash_on_turn, self._prefs.focus_on_turn
+            self._prefs.flash_on_turn,
+            self._prefs.notify_on_turn,
+            self._prefs.focus_on_turn,
+        )
+
+    def _toggle_notify_on_turn(self, checked: bool) -> None:
+        self._prefs.notify_on_turn = bool(checked)
+        self._prefs.save(self._prefs_path)
+        self._turn_monitor.configure(
+            self._prefs.flash_on_turn,
+            self._prefs.notify_on_turn,
+            self._prefs.focus_on_turn,
         )
 
     def _toggle_focus_on_turn(self, checked: bool) -> None:
         self._prefs.focus_on_turn = bool(checked)
         self._prefs.save(self._prefs_path)
         self._turn_monitor.configure(
-            self._prefs.flash_on_turn, self._prefs.focus_on_turn
+            self._prefs.flash_on_turn,
+            self._prefs.notify_on_turn,
+            self._prefs.focus_on_turn,
         )
+
+    def _request_turn_notification(self, title: str, body: str) -> bool:
+        self._turn_notify_requested.emit(title, body)
+        return True
+
+    def _show_turn_notification(self, title: str, body: str) -> None:
+        self._notifier.show_turn_notification(title, body)
+
+    def _focus_hearthstone_from_notification(self) -> None:
+        ok = self._alerter.focus_current_hearthstone()
+        self._logger.write(f"TURN NOTIFICATION CLICKED focus={ok}")
 
     def _set_language(self, lang: UiLanguage) -> None:
         Strings.current = lang
