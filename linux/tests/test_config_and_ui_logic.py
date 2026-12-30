@@ -101,6 +101,15 @@ class ConfigAndUiLogicTests(unittest.TestCase):
         self.assertGreaterEqual(btn_qt[0], hs_qt.left)
         self.assertLessEqual(btn_qt[0] + btn[0], hs_qt.right)
 
+        # Higher-stacked window occlusion check
+        self.assertFalse(RelativeOverlayPlacement.is_occluded(btn_qt, btn, []))
+        self.assertFalse(
+            RelativeOverlayPlacement.is_occluded(btn_qt, btn, [Rect(0, 0, 1280, 800)])
+        )
+        self.assertTrue(
+            RelativeOverlayPlacement.is_occluded(btn_qt, btn, [Rect(2600, 0, 3840, 720)])
+        )
+
     def test_preferences_atomic_roundtrip_and_corruption_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "overlay.ini"

@@ -486,6 +486,7 @@ class GameWindowSnapshot:
     game_focused: bool = False
     own_process_focused: bool = False
     client_bounds: Optional[Rect] = None
+    occluder_rects: Tuple[Rect, ...] = ()
 
 
 class X11GameWindowTracker:
@@ -580,10 +581,14 @@ class X11GameWindowTracker:
             dpy.sync()
 
             atom_client_list = dpy.intern_atom("_NET_CLIENT_LIST")
+            atom_client_stacking = dpy.intern_atom("_NET_CLIENT_LIST_STACKING")
             atom_active = dpy.intern_atom("_NET_ACTIVE_WINDOW")
             atom_wm_pid = dpy.intern_atom("_NET_WM_PID")
             atom_wm_state = dpy.intern_atom("_NET_WM_STATE")
             atom_hidden = dpy.intern_atom("_NET_WM_STATE_HIDDEN")
+            atom_wm_type = dpy.intern_atom("_NET_WM_WINDOW_TYPE")
+            atom_type_desktop = dpy.intern_atom("_NET_WM_WINDOW_TYPE_DESKTOP")
+            atom_type_dock = dpy.intern_atom("_NET_WM_WINDOW_TYPE_DOCK")
 
             tracked_win = None
             tracked_pid: Optional[int] = None
@@ -675,12 +680,57 @@ class X11GameWindowTracker:
                 except Exception:
                     pass
 
+                occluders: List[Rect] = []
+                try:
+                    stack_prop = root.get_full_property(atom_client_stacking, X.AnyPropertyType)
+                    if stack_prop is not None and stack_prop.value:
+                        stack_ids = [int(wid) for wid in stack_prop.value]
+                        target_ids = {int(win.id)} | tracked_ancestor_ids
+                        hs_idx = -1
+                        for idx, wid in enumerate(stack_ids):
+                            if wid in target_ids:
+                                hs_idx = idx
+                        if hs_idx >= 0:
+                            for wid in stack_ids[hs_idx + 1 :]:
+                                if wid in target_ids:
+                                    continue
+                                try:
+                                    ow = dpy.create_resource_object("window", wid)
+                                    op = ow.get_full_property(atom_wm_pid, X.AnyPropertyType)
+                                    if op is not None and op.value:
+                                        o_pid = int(op.value[0])
+                                        if o_pid == self._own_pid or o_pid == pid:
+                                            continue
+                                    oattrs = ow.get_attributes()
+                                    if oattrs.map_state != X.IsViewable:
+                                        continue
+                                    ost = ow.get_full_property(atom_wm_state, X.AnyPropertyType)
+                                    if ost is not None and ost.value and atom_hidden in ost.value:
+                                        continue
+                                    owt = ow.get_full_property(atom_wm_type, X.AnyPropertyType)
+                                    if owt is not None and owt.value and (
+                                        atom_type_desktop in owt.value or atom_type_dock in owt.value
+                                    ):
+                                        continue
+                                    ogeom = ow.get_geometry()
+                                    if ogeom.width < 16 or ogeom.height < 16:
+                                        continue
+                                    otr = root.translate_coords(ow, 0, 0)
+                                    occluders.append(
+                                        Rect(otr.x, otr.y, otr.x + ogeom.width, otr.y + ogeom.height)
+                                    )
+                                except Exception:
+                                    continue
+                except Exception:
+                    pass
+
                 return GameWindowSnapshot(
                     found=True,
                     visible=True,
                     game_focused=game_focused,
                     own_process_focused=own_focused,
                     client_bounds=bounds,
+                    occluder_rects=tuple(occluders),
                 ), True
 
             while not self._stop_event.is_set():

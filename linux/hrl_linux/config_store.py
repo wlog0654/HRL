@@ -195,6 +195,22 @@ class RelativeOverlayPlacement:
         return has_game_window and game_focused_or_own_ui
 
     @staticmethod
+    def is_occluded(
+        button_pos: Tuple[int, int],
+        button_size: Tuple[int, int],
+        occluders: Sequence[Rect],
+    ) -> bool:
+        """Return True if any higher-stacked window covers the floating button's center."""
+        if not occluders:
+            return False
+        cx = button_pos[0] + button_size[0] / 2.0
+        cy = button_pos[1] + button_size[1] / 2.0
+        for rect in occluders:
+            if rect.left <= cx < rect.right and rect.top <= cy < rect.bottom:
+                return True
+        return False
+
+    @staticmethod
     def physical_rect_to_qt(
         phys_rect: Rect,
         qt_screens: Sequence[Tuple[Rect, float]],

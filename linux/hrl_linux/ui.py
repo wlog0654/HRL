@@ -267,11 +267,22 @@ class FloatingButton(QtWidgets.QWidget):
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         if not self._gesture.active:
             return
+        if not (event.buttons() & QtCore.Qt.LeftButton):
+            self._gesture.cancel()
+            self.unsetCursor()
+            return
         gp = event.globalPos()
         desired = self._gesture.move((gp.x(), gp.y()), threshold=4)
         if self._gesture.dragging:
             self.setCursor(QtCore.Qt.SizeAllCursor)
             self.move(desired[0], desired[1])
+
+    def hideEvent(self, event: QtGui.QHideEvent) -> None:
+        if self._gesture.active:
+            self._gesture.cancel()
+            self.unsetCursor()
+        self._opacity = 0.68
+        super().hideEvent(event)
 
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         if event.button() == QtCore.Qt.RightButton:
@@ -502,7 +513,6 @@ class HrlController(QtCore.QObject):
         self._stop_event = threading.Event()
         self._retention_timer: Optional[QtCore.QTimer] = None
         self._last_game_snapshot = GameWindowSnapshot()
-        self._menu_open = False
         self._dialog_open = False
 
         self._action_finished.connect(self._on_action_finished)
@@ -511,7 +521,6 @@ class HrlController(QtCore.QObject):
         self._turn_notify_requested.connect(self._show_turn_notification)
 
         self._menu = QtWidgets.QMenu()
-        self._menu.aboutToShow.connect(self._on_menu_about_to_show)
         self._menu.aboutToHide.connect(self._on_menu_about_to_hide)
         self._build_menu()
 
@@ -689,10 +698,7 @@ class HrlController(QtCore.QObject):
         if reason == QtWidgets.QSystemTrayIcon.DoubleClick:
             self.trigger_disconnect()
 
-    def _scaled_game_bounds(self) -> Optional[Rect]:
-        snap = self._last_game_snapshot
-        if not (snap.found and snap.visible and snap.client_bounds is not None):
-            return None
+    def _qt_screens(self) -> List[Tuple[Rect, float]]:
         qt_screens: List[Tuple[Rect, float]] = []
         for scr in QtGui.QGuiApplication.screens():
             g = scr.geometry()
@@ -700,7 +706,25 @@ class HrlController(QtCore.QObject):
             qt_screens.append(
                 (Rect(g.left(), g.top(), g.right() + 1, g.bottom() + 1), dpr if dpr > 0.0 else 1.0)
             )
-        return RelativeOverlayPlacement.physical_rect_to_qt(snap.client_bounds, qt_screens)
+        return qt_screens
+
+    def _scaled_game_bounds(self) -> Optional[Rect]:
+        snap = self._last_game_snapshot
+        if not (snap.found and snap.visible and snap.client_bounds is not None):
+            return None
+        return RelativeOverlayPlacement.physical_rect_to_qt(
+            snap.client_bounds, self._qt_screens()
+        )
+
+    def _scaled_occluders(self) -> List[Rect]:
+        snap = self._last_game_snapshot
+        if not snap.occluder_rects:
+            return []
+        screens = self._qt_screens()
+        return [
+            RelativeOverlayPlacement.physical_rect_to_qt(r, screens)
+            for r in snap.occluder_rects
+        ]
 
     def _clamp_floating_position(self, desired: Tuple[int, int]) -> Tuple[int, int]:
         if self._window_tracker is not None and self._prefs.attach_to_game:
@@ -716,11 +740,7 @@ class HrlController(QtCore.QObject):
             self._floating._screen_rects(),
         )
 
-    def _on_menu_about_to_show(self) -> None:
-        self._menu_open = True
-
     def _on_menu_about_to_hide(self) -> None:
-        self._menu_open = False
         if self._window_tracker is not None:
             self._window_tracker.request_refresh()
         QtCore.QTimer.singleShot(80, self._apply_overlay_presentation)
@@ -749,7 +769,10 @@ class HrlController(QtCore.QObject):
             return
 
         bounds = self._scaled_game_bounds()
-        own_ui = self._menu_open or self._dialog_open or self._floating.is_dragging
+        # Use self._menu.isVisible() directly instead of an aboutToShow flag:
+        # GNOME ubuntu-appindicators emits aboutToShow over DBusMenu without
+        # ever showing QMenu or emitting aboutToHide, which would stick open.
+        own_ui = self._menu.isVisible() or self._dialog_open or self._floating.is_dragging
         focus_allowed = self._last_game_snapshot.game_focused or (
             self._floating.isVisible()
             and (self._last_game_snapshot.own_process_focused or own_ui)
@@ -761,14 +784,22 @@ class HrlController(QtCore.QObject):
             focus_allowed,
         )
         if should_show and bounds is not None:
-            if not self._floating.is_dragging:
-                pos = RelativeOverlayPlacement.to_screen(
-                    bounds,
-                    (self._floating.width(), self._floating.height()),
-                    self._prefs.rel_x,
-                    self._prefs.rel_y,
+            btn_size = (self._floating.width(), self._floating.height())
+            target_pos = (
+                (self._floating.x(), self._floating.y())
+                if self._floating.is_dragging
+                else RelativeOverlayPlacement.to_screen(
+                    bounds, btn_size, self._prefs.rel_x, self._prefs.rel_y
                 )
-                self._floating.move_programmatically(pos)
+            )
+            if not own_ui and RelativeOverlayPlacement.is_occluded(
+                target_pos, btn_size, self._scaled_occluders()
+            ):
+                if self._floating.isVisible():
+                    self._floating.hide()
+                return
+            if not self._floating.is_dragging:
+                self._floating.move_programmatically(target_pos)
             if not self._floating.isVisible():
                 self._floating.show()
         else:
